@@ -256,3 +256,12 @@ Dashboard figures (Today, Position and Activity) exclude archived customers. Una
 - With no active customers, an archive probe distinguishes All your customers are archived from No customers yet. Show archived opens the archived filter; Add customer remains permission-gated. Probe errors/loading use normal list states.
 - CSV numeric cells are explicitly marked and serialize finite amounts/balances as unquoted numbers, including negatives. Unmarked cells default to protected text; strings beginning =, +, -, @, tab or carriage return receive the formula guard even when they look numeric.
 - Loading table headers preserve the data headers' sort direction, affordance and keyboard behavior. Customers and Transactions accept pageSize=10/25/50/100; defaults (10 and 25 respectively) and invalid values are omitted from the URL. Changing size resets the page and preserves filters.
+
+## v3.2.2 import, backup and delete-prompt rules
+
+- Import review groups every valid row: To be added, Already recorded (skipped; voided matches carry the Voided badge and stay voided) and Looks changed (old and new values, the changed field in words). Possible duplicate customers, Rows with errors and In your ledger but not in this file are listed too; the last is information only and leaves out entries already shown as a candidate under Looks changed.
+- Each changed row needs Add as new or Skip, with nothing preselected; Add all as new and Skip all apply to all rows, shown or not. Import stays disabled, with the reason described, until every choice is made. With nothing to add there is no Import button.
+- Long lists show 100 rows at a time with Show more. Summary counts are plain numbers, not money. A section with no rows is not shown.
+- Say "nothing was imported" only after the database itself answered with an error (or the request was never sent). Otherwise say it is not known whether the import was saved and offer Check again, never Try again, with no way back to the old review.
+- Settings and the delete-business dialog both show the backup note: "Includes archived customers and voided entries. Does not include change history, recently deleted items or members."
+- Delete prompts use the customer's current balance, never a row's historical balance: minus an active charge, plus an active payment, unchanged for a voided entry. While the balance is loading, being refreshed or could not be read, leave the balance sentence out.

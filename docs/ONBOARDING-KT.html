@@ -1049,8 +1049,7 @@ enforces it):</p>
 <h3>Step 3 — apply the migrations, in this exact order</h3>
 <div class="card warn">
 <strong>Order matters</strong> and lettered siblings follow their numbers
-(<code>0002b</code>, <code>0003b</code>, <code>0006b</code>). When syncing an existing v1
-project, run the wipe script first; on a brand-new project the two baseline files apply
+(<code>0002b</code>, <code>0003b</code>, <code>0006b</code>). On a brand-new project the two baseline files apply
 fresh. Full procedure with verification steps:
 <code>docs/MANUAL_STEPS.md</code> (§0 and the SYNC section).
 </div>
@@ -1110,7 +1109,7 @@ npm test && npm run lint && npm run typecheck
 <ul>
   <li><strong>v1 (master @ cc92edb):</strong> single-business, hand-rolled data layer, wide-open RLS ("every authenticated user sees everything"), no routing/paths discipline, no CI. Baseline audit in <code>docs/ARCHITECTURE-BASELINE.md</code>.</li>
   <li><strong>v2 (this branch):</strong> executed as stories S-01→S-43 from <code>docs/PRD-v2.md</code> in a strict build order (quality gates first, schema early, then layered features, then hardening). Each story's done-when scenarios, deviations and test counts live in <code>docs/PROGRESS.md</code>. Highlights: TanStack Query + <code>features/*</code> layer (S-04), multi-business schema + RLS (S-05/06), tenancy enforcement (S-20), permission layer (S-21), then customers → transactions → dashboard → import/export → a11y/responsive → security → release-ready docs.</li>
-  <li><strong>Data reset (2026-10-15):</strong> the product owner chose a fresh start — v1 business data wiped (<code>supabase/manual/fresh_start_wipe.sql</code>, keeps auth accounts), the legacy backfill was cancelled. The app is not live anywhere; the migration runbook §11 is the only remaining operational step.</li>
+  <li><strong>Data reset (2026-10-15):</strong> the product owner chose a fresh start — v1 business data wiped (auth accounts kept), the legacy backfill was cancelled. The wipe script was removed in v3.2.2.</li>
   <li><strong>Fix-as-found culture:</strong> the first execution of the SQL suite produced migrations <code>0009</code>/<code>0010</code> (real gaps in <code>0005</code>/<code>0002</code> respectively). When you touch a migration, run the tests — that's how the last two migrations got written.</li>
 </ul>
 
