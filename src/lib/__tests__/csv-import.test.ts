@@ -263,3 +263,70 @@ describe("BUG-003 timezone regression (STORY-035)", () => {
     expect(parsed.getDate()).toBe(15);
   });
 });
+
+describe("R4 dates, amounts and row numbers", () => {
+  const HEADER = "customer_name,type,amount,date";
+  const parseRow = (amount: string, date: string) =>
+    parseAndValidateCsv(`${HEADER}\nAsha,charge,"${amount}","${date}"`);
+
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+
+  it.each(["05/01/2024", "05-01-2024", "2024-01-05"])("reads %s as 5 January 2024", (date) => {
+    expect(parseRow("10", date).validRows[0]?.date).toBe(new Date(2024, 0, 5).toISOString());
+  });
+
+  it("accepts today", () => {
+    expect(parseRow("10", isoDay(today)).validRows[0]?.date).toBe(today.toISOString());
+  });
+
+  it.each([
+    "31/02/2024", "2024-02-31", "05/01-2024", "Jan 5 2024", "2024-1-5", "5/1/2024",
+    "2024-01-05T10:00", isoDay(tomorrow), "",
+  ])("rejects the date %j", (date) => {
+    const result = parseRow("10", date);
+    expect(result.validRows).toHaveLength(0);
+    expect(result.invalidRows).toEqual([
+      {
+        rowNumber: 2,
+        field: "date",
+        message: `Invalid date "${date}". Use YYYY-MM-DD, DD/MM/YYYY or DD-MM-YYYY, not in the future`,
+      },
+    ]);
+  });
+
+  it.each([
+    ["₹1,500", 1500], ["₹ 1,500", 1500], ["1,23,456.50", 123456.5], ["123,456.50", 123456.5],
+    ["1500", 1500], ["999999999.99", 999999999.99],
+  ])("accepts the amount %s", (text, amount) => {
+    expect(parseRow(text, "2024-01-05").validRows[0]?.amount).toBe(amount);
+  });
+
+  it.each(["1 2", "1,2,3", "12,34", "1.234", "-5", "0", "₹  5", "1e3", "1000000000"])(
+    "rejects the amount %j",
+    (text) => {
+      const result = parseRow(text, "2024-01-05");
+      expect(result.validRows).toHaveLength(0);
+      expect(result.invalidRows).toEqual([
+        {
+          rowNumber: 2,
+          field: "amount",
+          message: `Invalid amount "${text}". Use a number above zero such as 1500, 1,500 or 1,500.50`,
+        },
+      ]);
+    },
+  );
+
+  it("counts blank lines when numbering rows", () => {
+    const result = parseAndValidateCsv(`${HEADER}\n\nAsha,charge,abc,2024-01-05`);
+    expect(result.invalidRows[0]?.rowNumber).toBe(3);
+  });
+
+  it("takes the first non-blank line as the header", () => {
+    const result = parseAndValidateCsv(`\n\n${HEADER}\nAsha,charge,10,2024-01-05`);
+    expect(result.validRows[0]?.rowNumber).toBe(4);
+  });
+});

@@ -59,29 +59,27 @@ function parseCsvLine(line: string): string[] {
   return result;
 }
 
+// Plain digits, or groups in Western (123,456) or Indian (1,23,456) style.
+const AMOUNT = /^(?:₹ ?)?(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/;
+
 function validateAmount(value: string): number | null {
-  const cleaned = value.replace(/[₹,\s]/g, "");
-  const num = Number(cleaned);
-  if (!amountField.safeParse(num).success) return null;
-  return num;
+  const text = value.trim();
+  if (!AMOUNT.test(text)) return null;
+  const amount = Number(text.replace(/[₹, ]/g, ""));
+  return amountField.safeParse(amount).success ? amount : null;
 }
 
 function validateDate(value: string): Date | null {
-  const trimmed = value.trim();
-
-  // Parse YYYY-MM-DD as local date, not UTC, to avoid timezone shifting
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  let date: Date;
-  if (match) {
-    const [, year, month, day] = match;
-    date = new Date(Number(year), Number(month) - 1, Number(day));
-  } else {
-    date = new Date(trimmed);
-  }
-
-  if (isNaN(date.getTime())) return null;
-  if (date > new Date()) return null;
-  return date;
+  const text = value.trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const dayFirst = /^(\d{2})([/-])(\d{2})\2(\d{4})$/.exec(text);
+  const parts = iso ? [iso[1], iso[2], iso[3]] : dayFirst ? [dayFirst[4], dayFirst[3], dayFirst[1]] : null;
+  if (!parts) return null;
+  const [year, month, day] = parts.map(Number) as [number, number, number];
+  const date = new Date(year, month - 1, day);
+  // The constructor rolls 31 February into March; a real date survives.
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date > new Date() ? null : date;
 }
 
 function validateType(value: string): TransactionType | null {
@@ -96,9 +94,11 @@ export function parseAndValidateCsv(csvContent: string): {
   invalidRows: ValidationError[];
   headers: string[];
 } {
+  // Number before dropping blank lines, so errors point at the line in the file.
   const lines = csvContent
     .split(/\r?\n/)
-    .filter((line) => line.trim().length > 0);
+    .map((text, index) => ({ text, rowNumber: index + 1 }))
+    .filter(({ text }) => text.trim().length > 0);
 
   if (lines.length === 0) {
     return {
@@ -108,7 +108,7 @@ export function parseAndValidateCsv(csvContent: string): {
     };
   }
 
-  const headerLine = lines[0] ?? "";
+  const headerLine = lines[0]?.text ?? "";
   const headers = parseCsvLine(headerLine).map((h) => h.toLowerCase().trim());
 
   const missingRequired = REQUIRED_HEADERS.filter(
@@ -131,9 +131,8 @@ export function parseAndValidateCsv(csvContent: string): {
   const validRows: CsvRow[] = [];
   const invalidRows: ValidationError[] = [];
 
-  for (let i = 1; i < lines.length; i++) {
-    const rowNum = i + 1;
-    const values = parseCsvLine(lines[i] ?? "");
+  for (const { text, rowNumber: rowNum } of lines.slice(1)) {
+    const values = parseCsvLine(text);
     const row: Record<string, string> = {};
     for (let j = 0; j < headers.length; j++) {
       row[headers[j] ?? ""] = values[j] ?? "";
@@ -164,7 +163,7 @@ export function parseAndValidateCsv(csvContent: string): {
       invalidRows.push({
         rowNumber: rowNum,
         field: "amount",
-        message: `Invalid amount "${row.amount}". Must be a positive number`,
+        message: `Invalid amount "${row.amount}". Use a number above zero such as 1500, 1,500 or 1,500.50`,
       });
       continue;
     }
@@ -174,7 +173,7 @@ export function parseAndValidateCsv(csvContent: string): {
       invalidRows.push({
         rowNumber: rowNum,
         field: "date",
-        message: `Invalid date "${row.date}". Must be a valid date not in the future`,
+        message: `Invalid date "${row.date}". Use YYYY-MM-DD, DD/MM/YYYY or DD-MM-YYYY, not in the future`,
       });
       continue;
     }
