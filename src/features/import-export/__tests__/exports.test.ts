@@ -198,28 +198,136 @@ describe("exportTransactionsCsv (S-39)", () => {
 });
 
 describe("downloadBusinessBackup (S-39)", () => {
-  it("produces customers.csv then transactions.csv for the whole business", async () => {
-    vi.mocked(queryCustomers).mockResolvedValueOnce({
-      items: [],
-      total: 0,
-      allTotal: 0,
+  type Entry = TransactionListRow;
+
+  /** Serves both customer lists and the entries, one page per call. */
+  function serve(active: CustomerListRow[], archived: CustomerListRow[], entries: Entry[]) {
+    vi.mocked(queryCustomers).mockImplementation(async (_id, params) => {
+      const all = params?.status === "archived" ? archived : active;
+      return { items: all, total: all.length, allTotal: active.length };
     });
-    vi.mocked(queryTransactions).mockResolvedValueOnce({ rows: [], total: 0 });
+    vi.mocked(queryTransactions).mockResolvedValue({ rows: entries, total: entries.length });
+  }
+
+  const entry = (id: string) => transactionRow(id, "Asha");
+  const entries = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => entry(`t${from + i}`));
+  const lines = (call: number) => vi.mocked(downloadCsv).mock.calls[call]![1].split("\n");
+
+  beforeEach(() => {
+    vi.mocked(queryCustomers).mockReset();
+    vi.mocked(queryTransactions).mockReset();
+  });
+
+  it("holds archived customers and voided entries, customers.csv first", async () => {
+    serve(
+      [customerRow("A")],
+      [{ ...customerRow("Z"), archived_at: "2024-02-01T00:00:00.000Z" }],
+      [entry("t1"), { ...entry("t2"), status: "voided" }, entry("t3"), { ...entry("t4"), status: "voided" }],
+    );
 
     await downloadBusinessBackup("b1", () => {});
 
-    // Whole business: no filters, only the paging contract.
-    expect(queryCustomers).toHaveBeenCalledWith(
-      "b1",
-      expect.objectContaining({ page: 1, pageSize: PAGE }),
-    );
-    expect(queryTransactions).toHaveBeenCalledWith(
-      "b1",
-      expect.objectContaining({ page: 1, pageSize: PAGE }),
-    );
+    expect(vi.mocked(queryCustomers).mock.calls.map(([, params]) => params)).toEqual([
+      { status: "all", page: 1, pageSize: PAGE },
+      { status: "archived", page: 1, pageSize: PAGE },
+    ]);
+    expect(queryTransactions).toHaveBeenCalledWith("b1", {
+      includeVoided: true,
+      includeArchived: true,
+      page: 1,
+      pageSize: PAGE,
+    });
     expect(vi.mocked(downloadCsv).mock.calls.map((call) => call[0])).toEqual([
       "customers.csv",
       "transactions.csv",
     ]);
+    expect(lines(0)).toHaveLength(3);
+    expect(lines(1)).toHaveLength(5);
+  });
+
+  it("appends the extra columns and protects formula-like text", async () => {
+    serve(
+      [
+        {
+          ...customerRow("=1+1"),
+          email: "a@example.test",
+          address: "12 Road",
+          alternate_contact_name: "Bina",
+          alternate_contact_phone: "017",
+          notes: "=note",
+          tags: ["a", "b"],
+          archived_at: null,
+        },
+      ],
+      [],
+      [
+        {
+          ...entry("t1"),
+          customer_id: "c1",
+          customer: { id: "c1", name: "=name", phone: "018" },
+          status: "voided",
+          void_reason: "=why",
+        },
+      ],
+    );
+
+    await downloadBusinessBackup("b1", () => {});
+
+    expect(lines(0)).toEqual([
+      "name,phone,balance,last_activity,created,id,email,address,alternate_contact_name,alternate_contact_phone,notes,tags,archived_at",
+      `'=1+1,,100,,2024-01-01T00:00:00.000Z,c-=1+1,a@example.test,12 Road,Bina,017,'=note,"a, b",`,
+    ]);
+    expect(lines(1)).toEqual([
+      "date,type,customer,amount,note,status,id,customer_id,customer_phone,void_reason",
+      "2024-01-15T00:00:00.000Z,charge,'=name,100,,voided,t1,c1,018,'=why",
+    ]);
+  });
+
+  it("asks for the server's own page size when it gives fewer rows", async () => {
+    serve([], [], []);
+    vi.mocked(queryTransactions)
+      .mockResolvedValueOnce({ rows: entries(0, 100), total: 250 })
+      .mockResolvedValueOnce({ rows: entries(100, 100), total: 250 })
+      .mockResolvedValueOnce({ rows: entries(200, 50), total: 250 });
+    const progress: Array<[number, number]> = [];
+
+    await downloadBusinessBackup("b1", (done, total) => progress.push([done, total]));
+
+    expect(
+      vi.mocked(queryTransactions).mock.calls.map(([, p]) => [p.page, p.pageSize]),
+    ).toEqual([[1, PAGE], [2, 100], [3, 100]]);
+    expect(progress.slice(-3)).toEqual([[100, 250], [200, 250], [250, 250]]);
+    expect(lines(1)).toHaveLength(251);
+  });
+
+  it.each([
+    ["an empty page arrives early", { rows: [], total: 2 }],
+    ["the total changes", { rows: [entry("t2")], total: 3 }],
+    ["the same id arrives twice", { rows: [entry("t1")], total: 2 }],
+  ])("downloads nothing when %s", async (_case, second) => {
+    serve([customerRow("A")], [], []);
+    vi.mocked(queryTransactions)
+      .mockResolvedValueOnce({ rows: [entry("t1")], total: 2 })
+      .mockResolvedValueOnce(second);
+
+    await expect(downloadBusinessBackup("b1", () => {})).rejects.toThrow();
+    expect(downloadCsv).not.toHaveBeenCalled();
+  });
+
+  it("downloads nothing when a customer is in both lists", async () => {
+    serve([customerRow("A")], [customerRow("A")], []);
+
+    await expect(downloadBusinessBackup("b1", () => {})).rejects.toThrow();
+    expect(downloadCsv).not.toHaveBeenCalled();
+  });
+
+  it("downloads nothing when the entries fail after the customers were read", async () => {
+    serve([customerRow("A")], [], []);
+    vi.mocked(queryTransactions).mockRejectedValue(new Error("offline"));
+
+    await expect(downloadBusinessBackup("b1", () => {})).rejects.toThrow("offline");
+    expect(queryCustomers).toHaveBeenCalledTimes(2);
+    expect(downloadCsv).not.toHaveBeenCalled();
   });
 });

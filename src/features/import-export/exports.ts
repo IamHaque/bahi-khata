@@ -8,6 +8,8 @@ import {
   type TransactionListParams,
   type TransactionListRow,
 } from "@/features/transactions/api";
+import { AppError } from "@/lib/AppError";
+import { readAllPages } from "@/lib/readAllPages";
 import { csvNumber, downloadCsv, toCsv } from "./csv";
 
 // S-39 — every export downloads EXACTLY what the current filters match,
@@ -30,6 +32,31 @@ export type TransactionExportFilters = Omit<
   TransactionListParams,
   "page" | "pageSize"
 >;
+
+const CUSTOMER_HEADERS = ["name", "phone", "balance", "last_activity", "created"];
+
+function customerCells(row: CustomerListRow) {
+  return [
+    row.name,
+    row.phone ?? "",
+    csvNumber(row.balance),
+    row.last_activity ?? "",
+    row.created_at,
+  ];
+}
+
+const TRANSACTION_HEADERS = ["date", "type", "customer", "amount", "note", "status"];
+
+function transactionCells(row: TransactionListRow) {
+  return [
+    row.occurred_at,
+    row.type,
+    row.customer.name,
+    csvNumber(row.amount),
+    row.note ?? "",
+    row.status,
+  ];
+}
 
 export async function exportCustomersCsv(
   businessId: string,
@@ -54,16 +81,7 @@ export async function exportCustomersCsv(
     page += 1;
   }
 
-  const csv = toCsv(
-    ["name", "phone", "balance", "last_activity", "created"],
-    items.map((customer) => [
-      customer.name,
-      customer.phone ?? "",
-      csvNumber(customer.balance),
-      customer.last_activity ?? "",
-      customer.created_at,
-    ]),
-  );
+  const csv = toCsv(CUSTOMER_HEADERS, items.map(customerCells));
   downloadCsv("customers.csv", csv);
 }
 
@@ -89,31 +107,102 @@ export async function exportTransactionsCsv(
     page += 1;
   }
 
-  const csv = toCsv(
-    // The list read carries status (a voided row shows as voided) but
-    // not the void reason — that lives in the detail read only.
-    ["date", "type", "customer", "amount", "note", "status"],
-    rows.map((row) => [
-      row.occurred_at,
-      row.type,
-      row.customer.name,
-      csvNumber(row.amount),
-      row.note ?? "",
-      row.status,
-    ]),
-  );
+  const csv = toCsv(TRANSACTION_HEADERS, rows.map(transactionCells));
   downloadCsv("transactions.csv", csv);
 }
 
+const incompleteBackup = () =>
+  new AppError("unknown", "The backup could not read every row. Please try again.");
+
+function assertUniqueIds(rows: Array<{ id: string }>): void {
+  if (new Set(rows.map((row) => row.id)).size !== rows.length) throw incompleteBackup();
+}
+
+/** Every row or an error: a short backup must never look complete. */
+async function readWholeList<T extends { id: string }>(
+  readPage: (page: number, pageSize: number) => Promise<{ rows: T[]; total: number }>,
+  onProgress: ExportProgress,
+): Promise<T[]> {
+  let size = PAGE_SIZE;
+  const rows = await readAllPages<T>(async (from) => {
+    // The server may give fewer rows than asked; its page size then sets ours.
+    if (from > 0 && from < size) size = from;
+    if (from % size !== 0) throw incompleteBackup();
+    const page = await readPage(from / size + 1, size);
+    onProgress(from + page.rows.length, page.total);
+    return { data: page.rows, error: null, count: page.total };
+  });
+  assertUniqueIds(rows);
+  return rows;
+}
+
 /**
- * The Settings backup and the delete dialog's pre-delete copy: the two
- * files the PRD pins — customers.csv then transactions.csv — for the
- * WHOLE business (no filters), each paged through the server.
+ * The Settings backup and the delete dialog's pre-delete copy:
+ * customers.csv then transactions.csv for the WHOLE business, archived
+ * customers and voided entries included. Nothing downloads until every
+ * read has succeeded.
  */
 export async function downloadBusinessBackup(
   businessId: string,
   onProgress: ExportProgress,
 ): Promise<void> {
-  await exportCustomersCsv(businessId, {}, onProgress);
-  await exportTransactionsCsv(businessId, {}, onProgress);
+  const readCustomers = (status: "all" | "archived") =>
+    readWholeList(async (page, pageSize) => {
+      const result = await queryCustomers(businessId, { status, page, pageSize });
+      return { rows: result.items, total: result.total };
+    }, onProgress);
+
+  const customers = [
+    ...(await readCustomers("all")),
+    ...(await readCustomers("archived")),
+  ];
+  // A customer archived between the two reads would be in both.
+  assertUniqueIds(customers);
+  const entries = await readWholeList(
+    (page, pageSize) =>
+      queryTransactions(businessId, {
+        includeVoided: true,
+        includeArchived: true,
+        page,
+        pageSize,
+      }),
+    onProgress,
+  );
+
+  const customersCsv = toCsv(
+    [
+      ...CUSTOMER_HEADERS,
+      "id",
+      "email",
+      "address",
+      "alternate_contact_name",
+      "alternate_contact_phone",
+      "notes",
+      "tags",
+      "archived_at",
+    ],
+    customers.map((row) => [
+      ...customerCells(row),
+      row.id,
+      row.email ?? "",
+      row.address ?? "",
+      row.alternate_contact_name ?? "",
+      row.alternate_contact_phone ?? "",
+      row.notes ?? "",
+      (row.tags ?? []).join(", "),
+      row.archived_at ?? "",
+    ]),
+  );
+  const transactionsCsv = toCsv(
+    [...TRANSACTION_HEADERS, "id", "customer_id", "customer_phone", "void_reason"],
+    entries.map((row) => [
+      ...transactionCells(row),
+      row.id,
+      row.customer_id,
+      row.customer.phone ?? "",
+      row.void_reason ?? "",
+    ]),
+  );
+  downloadCsv("customers.csv", customersCsv);
+  downloadCsv("transactions.csv", transactionsCsv);
 }
