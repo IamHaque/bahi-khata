@@ -1,5 +1,6 @@
 import { describe, it, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Outlet, Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { renderApp } from "@/test/app-render";
@@ -92,6 +93,7 @@ const dashboardApi = vi.hoisted(() => ({
 const importExportApi = vi.hoisted(() => ({
   getImportCustomers: vi.fn(),
   importHistory: vi.fn(),
+  getRecordedEntries: vi.fn(),
 }));
 // LoginPage and CreateBusinessPage read the business context directly;
 // renderApp mounts no BusinessProvider (same stub as the landingResolver
@@ -451,6 +453,7 @@ beforeEach(() => {
   importExportApi.getImportCustomers.mockResolvedValue([
     { id: "c1", name: "Asha Verma", phone: "01711 111111", archived_at: null },
   ]);
+  importExportApi.getRecordedEntries.mockResolvedValue([]);
   importExportApi.importHistory.mockResolvedValue({
     customers_created: 1,
     transactions_created: 2,
@@ -581,6 +584,46 @@ describe("S-40 axe checks", () => {
     );
 
     await screen.findByLabelText(/Choose a CSV file/);
+    await expectNoSeriousViolations(container);
+  });
+
+  it("ImportPage review step", async () => {
+    importExportApi.getRecordedEntries.mockResolvedValue(
+      [1500, 500].map((amount) => ({
+        id: `t${amount}`,
+        customer_id: "c1",
+        type: "charge",
+        amount,
+        occurred_at: new Date(2024, 0, 15).toISOString(),
+        note: `n${amount}`,
+        status: "active",
+        source: "import",
+      })),
+    );
+    const { container } = renderApp(
+      <Routes>
+        <Route
+          path={routePatterns.importCustomers}
+          element={<ImportPage />}
+        />
+      </Routes>,
+      { session, route: paths.importCustomers("b1") },
+    );
+
+    const rows = [
+      "customer_name,customer_phone,type,amount,date,note",
+      "Asha Verma,01711 111111,charge,1600,2024-01-15,n1500", // changed
+      "Asha Verma,01711 111111,charge,500,2024-01-15,n500", // recorded
+      ",017,charge,10,2024-01-15,", // error
+    ];
+    await userEvent.upload(
+      await screen.findByLabelText(/Choose a CSV file/),
+      new File([rows.join("\n")], "history.csv", { type: "text/csv" }),
+    );
+
+    await screen.findByText("Looks changed (1)");
+    screen.getByText("Already recorded (1)");
+    screen.getByText("Rows with errors (1)");
     await expectNoSeriousViolations(container);
   });
 

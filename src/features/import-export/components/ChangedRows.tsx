@@ -1,0 +1,121 @@
+import { StatusBadge } from "@/components/app/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import type { ChangedRow, EntryField } from "../matchImport";
+import type { Choice, Choices } from "../reviewImport";
+import { EntryValues } from "./EntryList";
+import { PagedRows } from "./PagedRows";
+
+const CHANGED: Record<EntryField, string> = {
+  type: "Type changed",
+  day: "Date changed",
+  amount: "Amount changed",
+  note: "Note changed",
+};
+
+export function ChangedRows({
+  rows,
+  choices,
+  onChoose,
+}: {
+  rows: ChangedRow[];
+  choices: Choices;
+  onChoose: (rowNumbers: number[], choice: Choice) => void;
+}) {
+  if (rows.length === 0) return null;
+  // Every changed row, shown or not.
+  const chooseAll = (choice: Choice) =>
+    onChoose(rows.map(({ row }) => row.rowNumber), choice);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+      <h3 className="font-heading text-sm font-medium text-foreground">
+        Looks changed ({rows.length})
+      </h3>
+      <p>
+        These rows are close to an entry already in your ledger. Choose what to
+        do with each one.
+      </p>
+      <p>
+        Add as new keeps the recorded entry, so both will count. Skip leaves your
+        ledger as it is; you can correct the entry in the customer's ledger.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <Button variant="outline" onClick={() => chooseAll("add")}>
+          Add all as new
+        </Button>
+        <Button variant="outline" onClick={() => chooseAll("skip")}>
+          Skip all
+        </Button>
+      </div>
+      <PagedRows items={rows}>
+        {(shown) => (
+          <ul className="mt-3 space-y-3">
+            {shown.map(({ row, unclear, candidateCount, candidates }) => {
+              const choice = choices.get(row.rowNumber);
+              return (
+                <li
+                  key={row.rowNumber}
+                  className="space-y-2 rounded-lg border border-border p-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="min-w-0 break-words font-medium text-foreground">
+                      Row {row.rowNumber}: {row.customer_name}
+                    </span>
+                    {unclear && <StatusBadge label="Unclear" tone="warning" />}
+                  </div>
+                  {unclear && (
+                    <p>
+                      {candidateCount === 1
+                        ? "1 recorded entry is close to this row"
+                        : `${candidateCount} recorded entries are close to this row`}
+                    </p>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium">In your ledger</p>
+                      {candidates.map(({ entry, changedField }) => (
+                        <div key={entry.id} className="space-y-1">
+                          <EntryValues
+                            type={entry.type}
+                            date={entry.occurred_at}
+                            amount={entry.amount}
+                            note={entry.note}
+                          />
+                          <p className="font-medium text-foreground">
+                            {CHANGED[changedField]}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium">In the file</p>
+                      <EntryValues {...row} />
+                    </div>
+                  </div>
+                  <ToggleGroup
+                    variant="outline"
+                    aria-label={`Row ${row.rowNumber}: what to do`}
+                    value={choice ? [choice] : []}
+                    onValueChange={(next) => {
+                      // Pressing the pressed item empties the group: ignore it.
+                      const picked = next[0] as Choice | undefined;
+                      if (picked) onChoose([row.rowNumber], picked);
+                    }}
+                  >
+                    <ToggleGroupItem value="add" className="pointer-coarse:min-h-11">
+                      Add as new
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="skip" className="pointer-coarse:min-h-11">
+                      Skip
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </PagedRows>
+    </div>
+  );
+}

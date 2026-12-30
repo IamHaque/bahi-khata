@@ -1,0 +1,121 @@
+import { useId } from "react";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
+import type { Choice, Choices, ImportReview, ImportSelection } from "../reviewImport";
+import { ChangedRows } from "./ChangedRows";
+import { CustomerSummary } from "./CustomerSummary";
+import { DuplicateCustomers } from "./DuplicateCustomers";
+import { EntryList } from "./EntryList";
+import { InvalidRows } from "./InvalidRows";
+import { ReviewSummary } from "./ReviewSummary";
+
+interface ImportReviewStepProps {
+  fileName: string;
+  review: ImportReview;
+  selection: ImportSelection;
+  choices: Choices;
+  onChoose: (rowNumbers: number[], choice: Choice) => void;
+  onImport: () => void;
+  onReset: () => void;
+}
+
+export function ImportReviewStep({
+  fileName,
+  review,
+  selection,
+  choices,
+  onChoose,
+  onImport,
+  onReset,
+}: ImportReviewStepProps) {
+  const reasonId = useId();
+  const { match, range, customersByKey } = review;
+  const { rows, undecided } = selection;
+  const allInvalid =
+    match.recorded.length + match.changed.length + match.fresh.length === 0;
+  const nothingNew = !allInvalid && rows.length === 0 && undecided === 0;
+  const canImport = !allInvalid && !nothingNew;
+  const names = new Map([...customersByKey.values()].map((c) => [c.id, c.name]));
+
+  return (
+    <section className="space-y-4">
+      <ReviewSummary fileName={fileName} review={review} selection={selection} />
+      <ChangedRows rows={match.changed} choices={choices} onChoose={onChoose} />
+      <DuplicateCustomers duplicates={review.duplicates} />
+      <CustomerSummary customers={selection.customers} />
+      <InvalidRows rows={review.invalidRows} />
+      <EntryList
+        title="Already recorded"
+        items={match.recorded.map(({ row, entry }) => ({
+          key: row.rowNumber,
+          who: `Row ${row.rowNumber}: ${row.customer_name}`,
+          type: row.type,
+          date: row.date,
+          amount: row.amount,
+          note: row.note,
+          voided: entry.status === "voided",
+        }))}
+      >
+        <p>These are in your ledger and will not be added again.</p>
+        {match.recorded.some(({ entry }) => entry.status === "voided") && (
+          <p>Voided entries stay voided. An import never brings them back.</p>
+        )}
+      </EntryList>
+      <EntryList
+        title="In your ledger but not in this file"
+        items={match.missing.map((entry) => ({
+          key: entry.id,
+          who: names.get(entry.customer_id) ?? "",
+          type: entry.type,
+          date: entry.occurred_at,
+          amount: entry.amount,
+          note: entry.note,
+        }))}
+      >
+        <p>
+          These came from an earlier import and fall inside this file's dates.
+          Nothing will happen to them. If one is wrong, void it in the
+          customer's ledger.
+        </p>
+      </EntryList>
+
+      <div className="space-y-2 text-sm">
+        {range && !allInvalid && (
+          <p className="text-muted-foreground">
+            Only entries between {formatDate(range.first)} and{" "}
+            {formatDate(range.last)} were compared. A row whose date you moved
+            outside that range counts as new.
+          </p>
+        )}
+        <p className="font-medium text-foreground">
+          {allInvalid
+            ? "Nothing to import — fix the rows above and upload the file again."
+            : nothingNew
+              ? "Nothing new to import. Every row is already recorded or skipped."
+              : "Nothing is saved until you click Import. It is all-or-nothing."}
+        </p>
+        {undecided > 0 && (
+          <p id={reasonId} className="text-muted-foreground">
+            Choose Add as new or Skip for {undecided} changed{" "}
+            {undecided === 1 ? "row" : "rows"} first.
+          </p>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        {canImport && (
+          <Button
+            onClick={onImport}
+            disabled={undecided > 0}
+            aria-describedby={undecided > 0 ? reasonId : undefined}
+          >
+            Import {rows.length} {rows.length === 1 ? "transaction" : "transactions"}
+          </Button>
+        )}
+        <Button variant="outline" onClick={onReset}>
+          Choose another file
+        </Button>
+      </div>
+    </section>
+  );
+}

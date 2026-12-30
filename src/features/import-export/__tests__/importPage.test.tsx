@@ -7,6 +7,7 @@ import { renderApp } from "@/test/app-render";
 import { paths, routePatterns } from "@/lib/paths";
 import { ImportPage } from "@/features/import-export/pages/ImportPage";
 import type { Memberships } from "@/features/business/api";
+import type { RecordedEntry } from "@/features/import-export/matchImport";
 
 // S-38 — the four-step CSV import: whole-file validation before
 // anything is written, per-customer preview, invalid rows with number
@@ -16,6 +17,7 @@ import type { Memberships } from "@/features/business/api";
 const importApi = vi.hoisted(() => ({
   getImportCustomers: vi.fn(),
   importHistory: vi.fn(),
+  getRecordedEntries: vi.fn(),
 }));
 const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));
 const transactionsApi = vi.hoisted(() => ({
@@ -39,6 +41,7 @@ const server = vi.hoisted(() => ({
   balances: {} as Record<string, number>,
   result: { customers_created: 1, transactions_created: 2 },
   importError: null as Error | null,
+  recorded: [] as RecordedEntry[],
 }));
 
 const session = {
@@ -113,7 +116,10 @@ beforeEach(() => {
   server.balances = { c1: 5000 };
   server.result = { customers_created: 1, transactions_created: 2 };
   server.importError = null;
+  server.recorded = [];
+  vi.clearAllMocks();
 
+  importApi.getRecordedEntries.mockImplementation(async () => server.recorded);
   importApi.getImportCustomers.mockImplementation(async () => server.customers);
   importApi.importHistory.mockImplementation(async () => {
     if (server.importError) throw server.importError;
@@ -186,7 +192,9 @@ describe("ImportPage (S-38)", () => {
     // The whole file is validated before anything is written.
     expect(importApi.importHistory).not.toHaveBeenCalled();
     expect(
-      await screen.findByText(/3 valid transactions across 2 customers/),
+      await screen.findByText(
+        "history.csv: 3 rows read. 3 will be added for 2 customers.",
+      ),
     ).toBeTruthy();
 
     // Per-customer summary: de-duplicated by name plus phone (Asha's two
@@ -204,7 +212,7 @@ describe("ImportPage (S-38)", () => {
 
     // The commit is one explicit choice with the count in its label.
     await userEvent.click(
-      screen.getByRole("button", { name: "Import 3 valid transactions" }),
+      screen.getByRole("button", { name: "Import 3 transactions" }),
     );
 
     expect(importApi.importHistory).toHaveBeenCalledTimes(1);
@@ -247,7 +255,7 @@ describe("ImportPage (S-38)", () => {
 
     expect(
       await screen.findByText(
-        /1 valid transactions across 1 customers\. 2 row\(s\) have errors and will be skipped\./,
+        "history.csv: 3 rows read. 1 will be added for 1 customer.",
       ),
     ).toBeTruthy();
 
@@ -263,7 +271,7 @@ describe("ImportPage (S-38)", () => {
 
     // The choice says how many valid rows would go in.
     await userEvent.click(
-      screen.getByRole("button", { name: "Import 1 valid transactions" }),
+      screen.getByRole("button", { name: "Import 1 transaction" }),
     );
     const [, plan] = importApi.importHistory.mock.calls[0]! as [
       string,
@@ -295,7 +303,9 @@ describe("ImportPage (S-38)", () => {
       within(errors).getByText("Customer is archived. Restore them first."),
     ).toBeTruthy();
     expect(
-      screen.getByText(/1 valid transactions across 1 customers\. 1 row\(s\) have errors/),
+      screen.getByText(
+        "history.csv: 2 rows read. 1 will be added for 1 customer.",
+      ),
     ).toBeTruthy();
     expect(importApi.importHistory).not.toHaveBeenCalled();
   });
@@ -311,7 +321,7 @@ describe("ImportPage (S-38)", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: /Import \d+ valid transactions/ }),
+      screen.queryByRole("button", { name: /Import \d+ transaction/ }),
     ).toBeNull();
     expect(
       screen.getByRole("button", { name: "Choose another file" }),
@@ -329,9 +339,7 @@ describe("ImportPage (S-38)", () => {
       "Asha Verma,01711 111111,charge,100,2024-01-02,",
     ]);
     await userEvent.click(
-      await screen.findByRole("button", {
-        name: "Import 1 valid transactions",
-      }),
+      await screen.findByRole("button", { name: "Import 1 transaction" }),
     );
 
     expect(
@@ -358,7 +366,7 @@ describe("ImportPage (S-38)", () => {
 
     expect(
       await screen.findByText(
-        /Could not read this business's current customers/,
+        "Could not read this business's current records. Check the connection and try the file again.",
       ),
     ).toBeTruthy();
     expect(importApi.importHistory).not.toHaveBeenCalled();
@@ -392,7 +400,9 @@ describe("ImportPage (S-38)", () => {
       "Asha Verma,01711 111111,charge,100,2024-01-02,",
     ]);
     expect(
-      await screen.findByText(/1 valid transactions across 1 customers\./),
+      await screen.findByText(
+        "history.csv: 1 row read. 1 will be added for 1 customer.",
+      ),
     ).toBeTruthy();
   });
 
@@ -404,9 +414,7 @@ describe("ImportPage (S-38)", () => {
       "Asha Verma,01711 111111,charge,100,2024-01-02,",
     ]);
     await userEvent.click(
-      await screen.findByRole("button", {
-        name: "Import 1 valid transactions",
-      }),
+      await screen.findByRole("button", { name: "Import 1 transaction" }),
     );
     expect(await screen.findByText("Import complete")).toBeTruthy();
 
@@ -416,7 +424,7 @@ describe("ImportPage (S-38)", () => {
     expect(await screen.findByText("Choose a CSV file")).toBeTruthy();
   });
 
-  it("shows the three leader rows and the all-or-nothing sentence (L-11)", async () => {
+  it("shows the four counts and the all-or-nothing sentence (L-11)", async () => {
     renderPage();
 
     await uploadLines([
@@ -425,15 +433,334 @@ describe("ImportPage (S-38)", () => {
       ",017,charge,100,2024-01-01,", // row 3: no name
     ]);
 
-    // The review step leads with the three counts…
-    expect(await screen.findByText("Valid transactions")).toBeTruthy();
-    expect(screen.getByText("Customers")).toBeTruthy();
-    expect(screen.getByText("Problems")).toBeTruthy();
+    // The review step leads with the four counts…
+    expect(await screen.findByText("To be added")).toBeTruthy();
+    expect(countOf("Already recorded")).toBe("0");
+    expect(countOf("Looks changed")).toBe("0");
+    expect(countOf("Problems")).toBe("1");
     // …and the sentence that explains the all-or-nothing commit.
     expect(
       screen.getByText(
         "Nothing is saved until you click Import. It is all-or-nothing.",
       ),
     ).toBeTruthy();
+  });
+});
+
+const iso = (day: number) => new Date(2024, 0, day).toISOString();
+
+const entry = (over: Partial<RecordedEntry> = {}): RecordedEntry => ({
+  id: "t1",
+  customer_id: "c1",
+  type: "charge",
+  amount: 1500,
+  occurred_at: iso(15),
+  note: "Milk",
+  status: "active",
+  source: "import",
+  ...over,
+});
+
+const ASHA = "Asha Verma,01711 111111";
+const MILK = `${ASHA},charge,1500,2024-01-15,Milk`;
+const BKASH = `${ASHA},payment,500,2024-01-20,bKash`;
+const BREAD = `${ASHA},charge,250,2024-01-25,Bread`;
+const THREE = [HEADER, MILK, BKASH, BREAD];
+const THREE_RECORDED = [
+  entry(),
+  entry({ id: "t2", type: "payment", amount: 500, occurred_at: iso(20), note: "bKash" }),
+  entry({ id: "t3", amount: 250, occurred_at: iso(25), note: "Bread" }),
+];
+const NOTHING_NEW =
+  "Nothing new to import. Every row is already recorded or skipped.";
+
+/** The number under one of the summary card's labels. */
+function countOf(label: string) {
+  return screen.getByText(label, { selector: "dt" }).nextElementSibling
+    ?.textContent;
+}
+
+const importButton = () =>
+  screen.getByRole("button", { name: /^Import \d+ transactions?$/ });
+
+describe("ImportPage review step (R7)", () => {
+  it("offers nothing for an unchanged file", async () => {
+    server.recorded = THREE_RECORDED;
+    renderPage();
+    await uploadLines(THREE);
+
+    expect(await screen.findByText(NOTHING_NEW)).toBeTruthy();
+    expect(screen.getByText("Already recorded (3)")).toBeTruthy();
+    expect(
+      screen.getByText("These are in your ledger and will not be added again."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Per-customer summary")).toBeNull();
+    expect(screen.queryByText(/Looks changed \(/)).toBeNull();
+    expect(screen.queryByText("Voided")).toBeNull();
+    expect(importApi.getRecordedEntries).toHaveBeenCalledWith(
+      "b1",
+      expect.objectContaining({ start: iso(15), end: iso(26) }),
+    );
+  });
+
+  it("makes the user choose for a changed row, then sends exactly that row", async () => {
+    server.recorded = [entry()];
+    renderPage();
+    await uploadLines([HEADER, `${ASHA},charge,1600,2024-01-15,Milk`]);
+
+    expect(await screen.findByText("Looks changed (1)")).toBeTruthy();
+    expect(screen.getByText("₹1,500.00")).toBeTruthy();
+    expect(screen.getByText("₹1,600.00")).toBeTruthy();
+    expect(screen.getByText("Amount changed")).toBeTruthy();
+    const choice = screen.getByRole("group", { name: "Row 2: what to do" });
+    const add = within(choice).getByRole("button", { name: "Add as new" });
+    const skip = within(choice).getByRole("button", { name: "Skip" });
+    expect(add.getAttribute("aria-pressed")).toBe("false");
+    expect(skip.getAttribute("aria-pressed")).toBe("false");
+    expect(importButton()).toHaveProperty("disabled", true);
+    expect(
+      document.getElementById(importButton().getAttribute("aria-describedby")!)
+        ?.textContent,
+    ).toBe("Choose Add as new or Skip for 1 changed row first.");
+
+    await userEvent.click(skip);
+    expect(screen.getByText(NOTHING_NEW)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+
+    await userEvent.click(add);
+    // Pressing the pressed choice again keeps it.
+    await userEvent.click(add);
+    expect(add.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText(NOTHING_NEW)).toBeNull();
+    expect(importButton().textContent).toBe("Import 1 transaction");
+    expect(importButton()).toHaveProperty("disabled", false);
+    await userEvent.click(importButton());
+
+    const [, plan] = importApi.importHistory.mock.calls[0]! as [
+      string,
+      { customers: unknown[]; transactions: unknown[] },
+    ];
+    expect(plan.customers).toEqual([]);
+    expect(plan.transactions).toEqual([
+      {
+        customer_name: "Asha Verma",
+        customer_phone: "01711 111111",
+        type: "charge",
+        amount: 1600,
+        occurred_at: iso(15),
+        note: "Milk",
+      },
+    ]);
+  });
+
+  it("shows 100 changed rows at a time; a group choice covers all of them", async () => {
+    const numbers = Array.from({ length: 150 }, (_, i) => i);
+    server.recorded = numbers.map((i) =>
+      entry({ id: `t${i}`, amount: i + 1001, note: `n${i}` }),
+    );
+    renderPage();
+    await uploadLines([
+      HEADER,
+      ...numbers.map((i) => `${ASHA},charge,${i + 1},2024-01-15,n${i}`),
+    ]);
+    const shown = () =>
+      document.querySelectorAll('[aria-label$="what to do"]').length;
+
+    expect(await screen.findByText("Looks changed (150)")).toBeTruthy();
+    expect(shown()).toBe(100);
+    await userEvent.click(screen.getByText("Add all as new"));
+    expect(screen.getByText("Import 150 transactions")).toBeTruthy();
+    await userEvent.click(screen.getByText("Show more"));
+    expect(shown()).toBe(150);
+
+    await userEvent.click(screen.getByText("Skip all"));
+    expect(screen.getByText(NOTHING_NEW)).toBeTruthy();
+  });
+
+  it("marks a row close to two entries as unclear", async () => {
+    server.recorded = [entry(), entry({ id: "t2", amount: 1550 })];
+    renderPage();
+    await uploadLines([HEADER, `${ASHA},charge,1600,2024-01-15,Milk`]);
+
+    expect(await screen.findByText("Unclear")).toBeTruthy();
+    expect(
+      screen.getByText("2 recorded entries are close to this row"),
+    ).toBeTruthy();
+    expect(screen.getByText("₹1,500.00")).toBeTruthy();
+    expect(screen.getByText("₹1,550.00")).toBeTruthy();
+  });
+
+  it("marks two rows close to one entry as unclear", async () => {
+    server.recorded = [entry()];
+    renderPage();
+    await uploadLines([
+      HEADER,
+      `${ASHA},charge,1600,2024-01-15,Milk`,
+      `${ASHA},charge,1700,2024-01-15,Milk`,
+    ]);
+
+    expect(await screen.findAllByText("Unclear")).toHaveLength(2);
+    expect(
+      screen.getAllByText("1 recorded entry is close to this row"),
+    ).toHaveLength(2);
+  });
+
+  it("badges voided matches and lists recorded entries the file lacks", async () => {
+    server.recorded = [
+      entry({ status: "voided" }),
+      entry({ id: "t9", type: "payment", amount: 75, occurred_at: iso(15), note: null }),
+    ];
+    renderPage();
+    await uploadLines([HEADER, MILK]);
+
+    expect(await screen.findByText("Already recorded (1)")).toBeTruthy();
+    expect(screen.getByText("Voided")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Voided entries stay voided. An import never brings them back.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("In your ledger but not in this file (1)"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "These came from an earlier import and fall inside this file's dates. Nothing will happen to them. If one is wrong, void it in the customer's ledger.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("₹75.00")).toBeTruthy();
+    expect(screen.getByText("No note")).toBeTruthy();
+  });
+
+  it("warns about a same-named customer and still imports", async () => {
+    renderPage();
+    await uploadLines([HEADER, "Asha Verma,01999999999,charge,10,2024-01-05,"]);
+
+    expect(
+      await screen.findByText("Possible duplicate customers (1)"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Asha Verma will be added as a new customer, but Asha Verma (01711 111111) has the same name. To use the existing customer, make the name and phone match in your file and choose it again.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(importButton());
+    expect(await screen.findByText("Import complete")).toBeTruthy();
+  });
+
+  it("marks an archived duplicate that has no phone", async () => {
+    renderPage();
+    await uploadLines([HEADER, "Bo Archer,018,charge,10,2024-01-05,"]);
+
+    expect(
+      await screen.findByText(
+        /but Bo Archer \(archived\) \(no phone\) has the same name\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("summarises with plain counts, the date range and the compared dates", async () => {
+    server.recorded = THREE_RECORDED;
+    renderPage();
+    await uploadLines([...THREE, `${ASHA},charge,9,05/01/2024,day first`]);
+
+    expect(
+      await screen.findByText(
+        "Dates in this file: 5 Jan 2024 to 25 Jan 2024. Dates such as 05/01/2024 are read day first: 5 January 2024.",
+      ),
+    ).toBeTruthy();
+    expect(countOf("To be added")).toBe("1");
+    expect(countOf("Already recorded")).toBe("3");
+    expect(screen.queryByText("₹3.00")).toBeNull();
+    expect(
+      screen.getByText(
+        "Only entries between 5 Jan 2024 and 25 Jan 2024 were compared. A row whose date you moved outside that range counts as new.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("leaves a customer with nothing to add out of the summary and the plan", async () => {
+    server.recorded = [entry()];
+    renderPage();
+    await uploadLines([HEADER, MILK, "New Person,018,charge,300,2024-01-16,"]);
+
+    const summary = await screen.findByRole("table", {
+      name: "Per-customer summary",
+    });
+    expect(within(summary).queryByText("Asha Verma")).toBeNull();
+    expect(within(summary).getByText("New Person")).toBeTruthy();
+    await userEvent.click(importButton());
+
+    const [, plan] = importApi.importHistory.mock.calls[0]! as [
+      string,
+      { customers: unknown[]; transactions: unknown[] },
+    ];
+    expect(plan.customers).toEqual([{ name: "New Person", phone: "018" }]);
+    expect(plan.transactions).toHaveLength(1);
+  });
+
+  it("stays on upload when the ledger cannot be read, and takes the same file again", async () => {
+    importApi.getRecordedEntries.mockRejectedValueOnce(new Error("lost"));
+    renderPage();
+    const file = new File([THREE.join("\n")], "history.csv", { type: "text/csv" });
+
+    await userEvent.upload(await fileInput(), file);
+    expect(
+      await screen.findByText(
+        "Could not read this business's current records. Check the connection and try the file again.",
+      ),
+    ).toBeTruthy();
+
+    await userEvent.upload(await fileInput(), file);
+    expect(await screen.findByText(/3 will be added/)).toBeTruthy();
+  });
+
+  it("says it is checking and disables the file input meanwhile", async () => {
+    let finish: (entries: RecordedEntry[]) => void = () => {};
+    importApi.getRecordedEntries.mockImplementation(
+      () => new Promise<RecordedEntry[]>((resolve) => (finish = resolve)),
+    );
+    renderPage();
+    await uploadLines(THREE);
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Checking what is already recorded…");
+    expect(await fileInput()).toHaveProperty("disabled", true);
+
+    finish([]);
+    expect(await screen.findByText(/3 will be added/)).toBeTruthy();
+  });
+
+  it("reports the recorded and skipped rows when done", async () => {
+    server.recorded = [
+      entry(),
+      entry({ id: "t2", type: "payment", amount: 500, occurred_at: iso(20), note: "bKash" }),
+    ];
+    renderPage();
+    await uploadLines([HEADER, MILK, `${ASHA},payment,600,2024-01-20,bKash`, BREAD]);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Skip" }),
+    );
+    await userEvent.click(importButton());
+
+    expect(
+      await screen.findByText("1 row was already recorded and skipped."),
+    ).toBeTruthy();
+    expect(screen.getByText("1 changed row was skipped.")).toBeTruthy();
+  });
+
+  it("leaves the skip sentences out when there is nothing to report", async () => {
+    renderPage();
+    await uploadLines(THREE);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import 3 transactions" }),
+    );
+
+    expect(await screen.findByText("Import complete")).toBeTruthy();
+    expect(screen.queryByText(/recorded and skipped|changed rows? w/)).toBeNull();
   });
 });
