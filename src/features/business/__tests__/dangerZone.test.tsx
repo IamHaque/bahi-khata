@@ -180,6 +180,57 @@ describe("S-19 delete business", () => {
     expect(screen.getByLabelText(/Type Rahim Traders to confirm/)).toBeTruthy();
   });
 
+  it("shows an error with a retry when counting fails, then the numbers", async () => {
+    businessApi.getBusinessImpact.mockRejectedValueOnce(
+      new AppError("unknown", "boom"),
+    );
+    renderSettings();
+
+    const dialog = await openDialog();
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Could not count what this business holds.",
+    );
+    expect(dialog.textContent).not.toContain("Counting");
+
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Try again" }),
+    );
+    expect(await within(dialog).findByText("58 customers")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("still allows deletion when the counts fail", async () => {
+    businessApi.getBusinessImpact.mockRejectedValue(
+      new AppError("unknown", "boom"),
+    );
+    renderSettings();
+
+    const dialog = await openDialog();
+    await within(dialog).findByRole("alert");
+    await userEvent.type(
+      screen.getByLabelText(/Type Rahim Traders to confirm/),
+      "Rahim Traders",
+    );
+
+    expect(
+      within(dialog).getByRole("button", { name: "Delete" }),
+    ).toHaveProperty("disabled", false);
+  });
+
+  it("says what the backup leaves out", async () => {
+    renderSettings();
+
+    const dialog = await openDialog();
+
+    expect(
+      within(dialog).getByText(
+        "Includes archived customers and voided entries. Does not include change history, recently deleted items or members.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("keeps Delete disabled until the exact name is typed", async () => {
     renderSettings();
 

@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { BackupNote } from "@/features/business/components/BackupNote";
 import {
   useBusinessImpact,
   useDeleteBusiness,
@@ -46,7 +47,11 @@ export function DangerZone({
 
   const deleteBusiness = useDeleteBusiness(businessId);
   const { refetch: refetchMemberships } = useMemberships();
-  const { data: impact } = useBusinessImpact(businessId, open);
+  const {
+    data: impact,
+    isError: impactFailed,
+    refetch: refetchImpact,
+  } = useBusinessImpact(businessId, open);
   // S-39: the pre-delete copy — the same runner Settings uses.
   const { progress: exportProgress, run: runExport } = useExportRunner(
     (message) => toast.error(message),
@@ -137,6 +142,22 @@ export function DangerZone({
                   {`${impact.invitationCount} pending ${impact.invitationCount === 1 ? "invitation" : "invitations"}`}
                 </li>
               </>
+            ) : impactFailed ? (
+              <li className="col-span-2">
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive"
+                >
+                  Could not count what this business holds.
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void refetchImpact()}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              </li>
             ) : (
               <li className="col-span-2 rounded-md bg-muted px-3 py-2 text-muted-foreground">
                 Counting what this business holds…
@@ -148,9 +169,12 @@ export function DangerZone({
               happens — exporting is every member's right, no extra
               gate beyond opening this owner-only dialog. */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted px-3 py-2">
-            <span className="text-sm text-muted-foreground">
-              Keep a copy of this data first.
-            </span>
+            <div className="min-w-0 flex-1 basis-56">
+              <span className="text-sm text-muted-foreground">
+                Keep a copy of this data first.
+              </span>
+              <BackupNote />
+            </div>
             <Button
               variant="outline"
               size="sm"
