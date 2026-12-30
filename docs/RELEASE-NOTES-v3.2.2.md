@@ -58,10 +58,33 @@ frozen. No new npm dependencies were added.
 - Two people importing at the same moment can still add the same entries twice.
 - Entries already doubled in your ledger stay until you void them.
 - If a list of more than 1,000 rows changes while it is loading, you are asked to try again. If one row is removed and another added at that very moment, a row may then be missing or appear twice on screen or in a downloaded file. Reload the page, or download the file again.
+- A file with thousands of new rows can fail with "Something went wrong. Please try again." Nothing is saved when this happens. Split the file into smaller ones and import them one by one. Earlier versions have the same problem. On a local test database about 900 rows fitted in the time limit; the live limit has not been measured.
 
 ## Verification and acceptance
 
-To be filled at release.
+Run before release, on a development computer with a local test database.
+Nothing was run against production.
+
+**Automated checks**
+
+- 992 tests in 99 files passed. Type check and build passed. Lint: 0 errors, 10 warnings.
+- Colour contrast, colour token and bundle size checks passed. `npm audit` found no high or critical problems in the packages the app ships.
+- The database tests (24 sections) and the check that keeps them away from a Supabase address passed.
+
+**Browser checks**
+
+The manual checks were run by a script in headless Chrome. The owner did not do them by hand.
+
+- All 28 checks ran. Two found a problem: the "Delete business" window kept old numbers after a failed count, and the chosen answer in the import review was hard to see. Both were fixed and those two checks then passed. The other 26 passed and were not repeated after the fixes.
+- Three small imports were completed: a changed row added as new, an existing name with a different phone, and an import after a lost connection. The same files were then chosen again, and no entry was added twice.
+- One test entry was deleted. The new balance matched the balance the prompt had promised.
+- **Failed:** importing 10,000 rows. The review opened and scrolled, but the import itself ran out of time and saved nothing. See Known limits.
+
+**Not checked**
+
+- A real phone. The narrow-screen check used a 375 px wide browser window.
+- The "Counting" message after "Try again" in the "Delete business" window was checked by an automated test only, not in a browser.
+- The live site, and import time limits there.
 
 ## Rollback
 

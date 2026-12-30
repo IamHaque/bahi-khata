@@ -1448,9 +1448,16 @@ production, so do not use them either.
    and `npm audit --omit=dev --audit-level=high`
 3. `bash scripts/check-sql-guard.sh`, then `npm run test:sql` against an
    empty scratch database (see `supabase/tests/README.md`)
-4. The manual checks M1 to M28 in
-   `docs/features/v3.2.2-bug-fixes/spec.md`, against a local Supabase with
-   test data
+4. The manual checks in a browser, against a local Supabase with test data:
+   - statement closing balance, and the balance shown before a delete
+   - backup contents, and the Settings text about what it leaves out
+   - search by name, phone and note, and totals with more than 1,000 customers
+   - import: dates, the same file twice, changed, voided and missing rows, a
+     different phone, 10,000 rows, a narrow screen and a lost connection
+   - entry order after editing a note
+   - the errors and "Try again" when businesses or the delete counts cannot
+     be loaded
+   - `scripts/run-sql-tests.sh` refuses a Supabase address
 5. Fill in the verification section of the release notes with what was run
 
 ### Verify after release
