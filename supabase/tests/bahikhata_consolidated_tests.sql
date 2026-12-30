@@ -2721,8 +2721,8 @@ begin
   exception
     when others then
       if sqlerrm like 'TEST FAILED%' then raise; end if;
-      if sqlerrm not like 'Import failed: no customer matched for "Ghost"' then
-        raise exception 'TEST FAILED: unexpected reason: %', sqlerrm;
+      if sqlstate <> '55000' or sqlerrm not like 'Import failed: no customer matched for "Ghost"' then
+        raise exception 'TEST FAILED: unexpected reason: % %', sqlstate, sqlerrm;
       end if;
   end;
 end;
@@ -2752,8 +2752,8 @@ begin
   exception
     when others then
       if sqlerrm like 'TEST FAILED%' then raise; end if;
-      if sqlerrm not like 'Customer is archived. Restore them first.' then
-        raise exception 'TEST FAILED: unexpected reason: %', sqlerrm;
+      if sqlstate <> '55000' or sqlerrm not like 'Customer is archived. Restore them first.' then
+        raise exception 'TEST FAILED: unexpected reason: % %', sqlstate, sqlerrm;
       end if;
   end;
 end;
@@ -4426,6 +4426,14 @@ select pg_temp.expect_sqlstate('24.15 a voided entry refuses everything',
   '55000', 'Some entries changed since you checked this file. Check it again.');
 select pg_temp.expect_text('24.15 nothing was written', pg_temp.ledger(), '2|2|0|10 voided');
 update public.transactions set status = 'active' where id = 'dddddddd-0000-0000-0000-000000000001';
+update public.customers set archived_at = now()
+ where id = (select customer_id from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001');
+select pg_temp.expect_sqlstate('24.15 an archived customer''s entry cannot be updated',
+  pg_temp.import('[]', jsonb_build_array(pg_temp.change())),
+  '55000', 'Customer is archived. Restore them first.');
+select pg_temp.expect_text('24.15 nothing was written for it', pg_temp.ledger(), '2|2|0|10 active');
+update public.customers set archived_at = null
+ where id = (select customer_id from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001');
 select pg_temp.expect_text('24.15 an update is counted',
   public.import_entries('aaaaaaaa-0000-0000-0000-000000000001', '[]', '[]', jsonb_build_array(pg_temp.change()), null) ->> 'transactions_updated', '1');
 select pg_temp.expect_text('24.15 it keeps the id and is edited', pg_temp.ledger(), '2|2|1|25 edited');
@@ -4490,6 +4498,8 @@ select pg_temp.expect_eq('24.17 everything came back',
 select pg_temp.expect_text('24.17 import',
   public.import_history(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_customers => '[{"name":"Imp","phone":""}]',
     p_transactions => '[{"customer_name":"Imp","customer_phone":"","type":"charge","amount":3,"occurred_at":"2026-02-01T00:00:00.000Z","note":""}]') ->> 'transactions_created', '1');
+select pg_temp.expect_eq('24.17 the old import is recorded',
+  (select count(*) from public.import_runs where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'), 1);
 
 insert into public.business_invitations (business_id, email, role, invited_by) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'new@example.com', 'viewer', '11111111-1111-1111-1111-111111111111'),

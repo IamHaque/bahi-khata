@@ -58,7 +58,8 @@ SQL
 "${PSQL[@]}" <<<"$perf_sql"
 
 for name in 'existing customers' 'new customers'; do
-  "${PSQL[@]}" -v name="$name" <<'SQL' || fail "perf, $name: the import did not finish within 8 s"
+  # statement_timeout is what fails an import over 8 s.
+  out=$("${PSQL[@]}" -v name="$name" <<'SQL'
 begin;
 select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-0000-0000-000000000001","email":"perf@example.com"}', true) \g /dev/null
 set local role authenticated;
@@ -69,6 +70,9 @@ select public.import_entries('eeeeeeee-0000-0000-0000-00000000000b', customers::
 select format('perf 10,000 rows, %s: %s entries in %s ms', :'name', :'added', round(extract(epoch from clock_timestamp() - :'started'::timestamptz) * 1000));
 rollback;
 SQL
+  ) || fail "perf, $name: the import did not finish within 8 s"
+  echo "$out"
+  [[ $out == *": 10000 entries in "* ]] || fail "perf, $name: expected 10000 entries added"
 done
 
 echo "==> races: two sessions at once"
@@ -105,7 +109,8 @@ as() {
 
 # race <A user> <A statement> <B user> <B statement>
 # A runs and holds its transaction open until B is waiting on a lock, or has already
-# finished; then it commits. B's output is left in $b_out.
+# finished; then it commits. Leaves B's output in $b_out, its exit status in $b_status,
+# and 1 in $b_waited if B was seen waiting on a lock.
 race() {
   "${PSQL[@]}" -c 'truncate public.v33_race_done'
   {
@@ -122,6 +127,8 @@ begin
     perform pg_sleep(0.05);
   end loop;
 end $$;
+select pg_stat_clear_snapshot() \g /dev/null
+select 'B_WAITED' from pg_stat_activity where application_name = 'v33b' and wait_event_type = 'Lock';
 commit;
 SQL
   } | "${PSQL[@]}" >"$work/a" 2>&1 &
@@ -130,9 +137,22 @@ SQL
     kill -0 "$a" 2>/dev/null || break
     sleep 0.05
   done
-  b_out=$({ as "$3" "$4"; echo 'commit;'; } | PGAPPNAME=v33b "${PSQL[@]}" 2>&1) || true
+  b_status=0
+  b_out=$({ as "$3" "$4"; echo 'commit;'; } | PGAPPNAME=v33b "${PSQL[@]}" 2>&1) || b_status=$?
   "${PSQL[@]}" -c 'insert into public.v33_race_done default values'
   wait "$a" || fail "session A: $(cat "$work/a")"
+  b_waited=0
+  if grep -q B_WAITED "$work/a"; then b_waited=1; fi
+}
+
+# B must have waited for A, then succeeded, or been refused with exactly the text in $2.
+check_b() {
+  [[ $b_waited == 1 ]] || fail "$1: session B was never seen waiting on a lock"
+  if [[ -z $2 ]]; then
+    [[ $b_status == 0 ]] || fail "$1: session B failed: $b_out"
+  elif [[ $b_status == 0 || $b_out != *"ERROR:  $2"* ]]; then
+    fail "$1: session B expected '$2', got status $b_status: $b_out"
+  fi
 }
 
 one_owner() {
@@ -141,9 +161,10 @@ one_owner() {
      where m.business_id = '$(biz "$1")' and m.role = 'owner'")" == "t" ]]
 }
 
-# owner_race <n> <name> <order> <user of the other call: owner|member> <the other call>
+# owner_race <n> <name> <order> <user of the other call: owner|member> <the other call> <B's refusal, or ''>
 owner_race() {
-  local n=$1 transfer
+  local n=$1 transfer before=$failed
+  failed=0
   fixture "$n"
   transfer="select public.transfer_ownership('$(biz "$n")', '$(member "$n")')"
   if [[ $3 == transfer-first ]]; then
@@ -151,29 +172,35 @@ owner_race() {
   else
     race "$("$4" "$n")" "$5" "$(owner "$n")" "$transfer"
   fi
-  if one_owner "$n"; then echo "ok: $2, $3"; else fail "$2, $3: the owner row and owner_id disagree"; fi
+  check_b "$2, $3" "$6"
+  one_owner "$n" || fail "$2, $3: the owner row and owner_id disagree"
+  [[ $failed == 1 ]] || echo "ok: $2, $3"
+  failed=$((failed | before))
 }
 
-n=1
-for order in transfer-first transfer-second; do
-  owner_race "$n" 'transfer vs leave' "$order" member "select public.leave_business('$(biz "$n")')"
-  n=$((n + 1))
-  owner_race "$n" 'transfer vs remove' "$order" owner "select public.remove_member('$(biz "$n")', '$(member "$n")')"
-  n=$((n + 1))
-  owner_race "$n" 'transfer vs role change' "$order" owner "select public.change_member_role('$(biz "$n")', '$(member "$n")', 'viewer')"
-  n=$((n + 1))
-done
+leave() { echo "select public.leave_business('$(biz "$1")')"; }
+remove() { echo "select public.remove_member('$(biz "$1")', '$(member "$1")')"; }
+demote() { echo "select public.change_member_role('$(biz "$1")', '$(member "$1")', 'viewer')"; }
+gone='Choose a member of this business.'
+owner_race 1 'transfer vs leave' transfer-first member "$(leave 1)" 'Owners cannot leave. Transfer ownership first, or delete the business.'
+owner_race 2 'transfer vs remove' transfer-first owner "$(remove 2)" 'Only the owner can remove members.'
+owner_race 3 'transfer vs role change' transfer-first owner "$(demote 3)" 'Only the owner can change roles.'
+owner_race 4 'transfer vs leave' transfer-second member "$(leave 4)" "$gone"
+owner_race 5 'transfer vs remove' transfer-second owner "$(remove 5)" "$gone"
+# A viewer can be made owner, so here the transfer goes through.
+owner_race 6 'transfer vs role change' transfer-second owner "$(demote 6)" ''
 
 fixture 7
 race "$(member 7)" "update public.transactions set amount = 20 where id = '$(entry 7)'" \
   "$(owner 7)" "select public.delete_customer_permanently('$(customer 7)', '$(biz 7)')"
+check_b 'delete customer vs edit' ''
 "${PSQL[@]}" >/dev/null <<SQL || fail "delete vs edit: restoring failed"
 $(as "$(owner 7)" "select public.restore_deleted(id) from public.deletion_log where entity_id = '$(customer 7)'")
 commit;
 SQL
 amount=$("${PSQL[@]}" -c "select amount::int from public.transactions where id = '$(entry 7)'")
 if [[ $amount == 20 ]]; then
-  echo "ok: delete customer vs edit"
+  [[ $b_waited == 1 && $b_status == 0 ]] && echo "ok: delete customer vs edit"
 else
   fail "delete customer vs edit: restored amount '$amount', expected 20"
 fi
@@ -193,7 +220,7 @@ race "$(owner 8)" "$import" "$(member 8)" "$import"
 during=$b_out
 after=$({ as "$(member 8)" "$import"; echo 'commit;'; } | "${PSQL[@]}" 2>&1) || true
 rows=$("${PSQL[@]}" -c "select count(*) from public.transactions where business_id = '$(biz 8)' and note = 'imported'")
-if [[ $during == *"Another import is running"* && $after == *"Another import finished"* && $rows == 1 ]]; then
+if [[ $b_waited == 0 && $during == *"ERROR:  Another import is running"* && $after == *"Another import finished"* && $rows == 1 ]]; then
   echo "ok: two imports"
 else
   fail "two imports: rows $rows; while open: $during; after: $after"
@@ -204,13 +231,16 @@ echo "==> pre-check: finds the rows the new rules would refuse"
 insert into public.transactions (business_id, customer_id, type, amount, note, status, occurred_at, created_by) values
   ('$(biz 8)', '$(customer 8)', 'charge', -1, null, 'active', now() + interval '30 days', '$(owner 8)'),
   ('$(biz 8)', '$(customer 8)', 'charge', 1, repeat('x', 501), 'voided', now(), '$(owner 8)');
+insert into public.business_invitations (business_id, email, role, invited_by)
+values ('$(biz 8)', 'member8@example.com', 'viewer', '$(owner 8)');
+update public.businesses set owner_id = '$(member 7)' where id = '$(biz 7)';
 SQL
 expected='amounts outside the limits|1
 names and notes outside the limits|1
 dates more than a day ahead|1
 voided entries without a void time|1
-businesses whose owner row differs from owner_id|0
-pending invitations to current members|0'
+businesses whose owner row differs from owner_id|1
+pending invitations to current members|1'
 found=$("${PSQL[@]}" -f supabase/tests/v33_precheck.sql | tr -d '\r')
 [[ $found == "$expected" ]] || fail "pre-check: $found"
 
