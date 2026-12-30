@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Transaction } from "@/types";
 import { formatMoney } from "@/lib/format";
+import { localDay } from "@/lib/localDay";
 
 /**
  * S-32 — the add-transaction form's validation, shared by every entry
@@ -28,16 +29,30 @@ export function yesterdayISO(): string {
   return localDay(yesterday);
 }
 
-/** The ISO day ("2026-10-17") of an instant in the user's timezone. */
-function localDay(when: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`;
-}
-
 /** The wall-clock time ("14:05") of an instant in the user's timezone. */
 function localTime(when: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(when.getHours())}:${pad(when.getMinutes())}`;
+}
+
+/** The instant to store. An edit that leaves date and time alone keeps the original text. */
+export function occurredAtFrom(
+  form: Pick<TransactionForm, "occurred_on" | "occurred_at_time">,
+  original?: string | null,
+): string {
+  if (
+    original &&
+    form.occurred_on === localDay(original) &&
+    form.occurred_at_time === localTime(new Date(original))
+  ) {
+    return original;
+  }
+  // Date and Time are the user's local wall clock — parsed WITHOUT a
+  // timezone marker, so JS builds the local instant. An empty time
+  // means the start of the picked day.
+  return new Date(
+    `${form.occurred_on}T${form.occurred_at_time || "00:00"}`,
+  ).toISOString();
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
