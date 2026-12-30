@@ -71,7 +71,8 @@ export function CustomerDetailPage() {
     error: ledgerError,
     refetch: refetchLedger,
   } = useCustomerLedger(customerId ?? "", businessId);
-  const { data: balance = 0 } = useCustomerBalance(customerId ?? "", businessId);
+  const balanceQuery = useCustomerBalance(customerId ?? "", businessId);
+  const balance = balanceQuery.data ?? 0;
   const setArchived = useSetCustomerArchived(businessId);
   const { can } = usePermissions();
 
@@ -366,8 +367,8 @@ export function CustomerDetailPage() {
         transaction={voidTx}
       />
 
-      {/* v3 (S-54): the owner's hard delete. The ledger row is at hand,
-          so the dialog carries the balance sentence. */}
+      {/* v3 (S-54): the owner's hard delete. The dialog gets no balance
+          until it is really known, never the page's 0 default. */}
       <DeleteTransactionDialog
         open={!!deleteTx}
         onOpenChange={(open) => {
@@ -381,15 +382,10 @@ export function CustomerDetailPage() {
             amount: deleteTx.amount,
             occurred_at: deleteTx.occurred_at,
             customer_name: customer.name,
-            // balance_after is the running balance INCLUDING this row,
-            // so "before" is it with this row's effect taken back out.
-            balance_before:
-              deleteTx.type === "charge"
-                ? deleteTx.balance_after - deleteTx.amount
-                : deleteTx.balance_after + deleteTx.amount,
-            balance_after: deleteTx.balance_after,
+            status: deleteTx.status,
           }
         }
+        currentBalance={balanceQuery.isError ? null : balanceQuery.data}
         onVoidInstead={() => {
           if (deleteTx) setVoidTx(deleteTx);
         }}

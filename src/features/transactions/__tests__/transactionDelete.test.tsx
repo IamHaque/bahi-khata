@@ -228,7 +228,7 @@ describe("S-54 delete transaction entry points", () => {
     expect(transactionsApi.deleteTransaction).not.toHaveBeenCalled();
   });
 
-  it("the customer ledger: the dialog carries the balance sentence from the running balance", async () => {
+  it("the customer ledger: the dialog carries the balance sentence from the current balance", async () => {
     renderApp(
       <Routes>
         <Route
@@ -248,9 +248,8 @@ describe("S-54 delete transaction entry points", () => {
       within(ledgerMenu).getByRole("menuitem", { name: /Delete/ }),
     );
     const dialog = await screen.findByRole("dialog");
-    // balance_after 45,000 includes this 500 charge → before was 44,500.
-    within(dialog).getByText(
-      /balance will change from ₹44,500\.00 to ₹45,000\.00/,
+    await within(dialog).findByText(
+      /balance will change from ₹45,000\.00 to ₹44,500\.00/,
     );
 
     await userEvent.click(
@@ -279,8 +278,8 @@ describe("S-54 delete transaction entry points", () => {
     await screen.findByText("Transaction Detail");
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog");
-    within(dialog).getByText(
-      /balance will change from ₹44,500\.00 to ₹45,000\.00/,
+    await within(dialog).findByText(
+      /balance will change from ₹45,000\.00 to ₹44,500\.00/,
     );
 
     await userEvent.click(
@@ -293,6 +292,88 @@ describe("S-54 delete transaction entry points", () => {
         null,
       ),
     );
+  });
+
+  const pages = [
+    {
+      page: "the customer ledger",
+      path: "/b/:businessId/customers/:customerId",
+      route: "/b/b1/customers/c1",
+      element: <CustomerDetailPage />,
+      async openDelete() {
+        await userEvent.click(
+          await screen.findByRole("button", { name: "Ledger actions" }),
+        );
+        const menu = await screen.findByRole("menu");
+        await userEvent.click(
+          within(menu).getByRole("menuitem", { name: /Delete/ }),
+        );
+      },
+    },
+    {
+      page: "the detail page",
+      path: "/b/:businessId/transactions/:transactionId",
+      route: "/b/b1/transactions/t1",
+      element: <TransactionDetailPage />,
+      async openDelete() {
+        await userEvent.click(
+          await screen.findByRole("button", { name: "Delete" }),
+        );
+      },
+    },
+  ];
+
+  async function openDeleteOn({ path, route, element, openDelete }: (typeof pages)[number]) {
+    renderApp(
+      <Routes>
+        <Route path={path} element={element} />
+      </Routes>,
+      { session, route },
+    );
+    await openDelete();
+    return screen.findByRole("dialog");
+  }
+
+  it.each(pages)(
+    "$page starts from the current balance, not the row's running balance",
+    async (entry) => {
+      // The row closed at 45,000; later activity took the balance to 60,000.
+      transactionsApi.getCustomerBalance.mockResolvedValue(60000);
+      const dialog = await openDeleteOn(entry);
+      await within(dialog).findByText(
+        /balance will change from ₹60,000\.00 to ₹59,500\.00/,
+      );
+    },
+  );
+
+  it.each(pages)(
+    "$page leaves the balance out while it is loading",
+    async (entry) => {
+      transactionsApi.getCustomerBalance.mockReturnValue(
+        new Promise<number>(() => {}),
+      );
+      const dialog = await openDeleteOn(entry);
+      expect(within(dialog).queryByText(/balance will/)).toBeNull();
+    },
+  );
+
+  it.each(pages)(
+    "$page leaves the balance out when it cannot be read",
+    async (entry) => {
+      transactionsApi.getCustomerBalance.mockRejectedValue(new Error("boom"));
+      const dialog = await openDeleteOn(entry);
+      await waitFor(() =>
+        expect(transactionsApi.getCustomerBalance).toHaveBeenCalled(),
+      );
+      expect(within(dialog).queryByText(/balance will/)).toBeNull();
+    },
+  );
+
+  it("the detail page does not load the ledger", async () => {
+    const dialog = await openDeleteOn(pages[1]!);
+    await within(dialog).findByText(/balance will change/);
+    expect(transactionsApi.getCustomerLedger).not.toHaveBeenCalled();
+    expect(transactionsApi.getCustomerBalance).not.toHaveBeenCalledWith("", "b1");
   });
 
   it("the detail page shows the database's message on a notFound/conflict error", async () => {

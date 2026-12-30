@@ -4,7 +4,7 @@ import { Money } from "@/components/app/Money";
 import { TypeBadge } from "@/components/app/TypeBadge";
 import { Button } from "@/components/ui/button";
 import {
-  useCustomerLedger,
+  useCustomerBalance,
   useRestoreTransaction,
   useTransaction,
 } from "@/features/transactions/hooks";
@@ -40,11 +40,9 @@ export function TransactionDetailPage() {
   // optional reason; restore only ever adds history back, so it goes
   // straight through. Viewers have no actions at all.
   const [voidTx, setVoidTx] = useState<VoidableTransaction | null>(null);
-  // v3 (S-54): the owner's hard delete. The ledger is fetched so the
-  // dialog can carry the balance sentence (enabled once the row's
-  // customer is known).
+  // v3 (S-54): the owner's hard delete.
   const [deleteTx, setDeleteTx] = useState<DeletableTransaction | null>(null);
-  const ledger = useCustomerLedger(transaction?.customer_id ?? "", businessId);
+  const balanceQuery = useCustomerBalance(transaction?.customer_id ?? "", businessId);
   const { can } = usePermissions();
   const restore = useRestoreTransaction(businessId);
 
@@ -167,26 +165,16 @@ export function TransactionDetailPage() {
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={() => {
-                      const row = ledger.data?.find(
-                        (r) => r.id === transaction.id,
-                      );
+                    onClick={() =>
                       setDeleteTx({
                         id: transaction.id,
                         type: transaction.type,
                         amount: transaction.amount,
                         occurred_at: transaction.occurred_at,
                         customer_name: transaction.customer_name,
-                        // The ledger row's balance_after includes this
-                        // row, so "before" is it with the effect undone.
-                        balance_before: row
-                          ? transaction.type === "charge"
-                            ? row.balance_after - transaction.amount
-                            : row.balance_after + transaction.amount
-                          : null,
-                        balance_after: row?.balance_after ?? null,
-                      });
-                    }}
+                        status: transaction.status,
+                      })
+                    }
                   >
                     Delete
                   </Button>
@@ -307,6 +295,7 @@ export function TransactionDetailPage() {
         }}
         businessId={businessId}
         transaction={deleteTx}
+        currentBalance={balanceQuery.isError ? null : balanceQuery.data}
       />
     </div>
   );

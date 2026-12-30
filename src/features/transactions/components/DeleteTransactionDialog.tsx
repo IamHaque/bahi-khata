@@ -8,20 +8,16 @@ import { toastError } from "@/lib/toast";
 import { formatDate, formatMoney } from "@/lib/format";
 import { useDeleteTransaction } from "../hooks";
 import { useRestoreDeleted } from "@/features/deleted-items/hooks";
-import type { TransactionType } from "@/types";
+import type { TransactionStatus, TransactionType } from "@/types";
 
-/** The slice of a row the dialog needs: identity, size, and the
- *  balance sentence's before/after when the caller has them. */
+/** The slice of a row the dialog needs: identity, size and status. */
 export interface DeletableTransaction {
   id: string;
   type: TransactionType;
   amount: number;
   occurred_at: string;
   customer_name: string;
-  /** The customer's balance before and after, for the sentence in the
-   *  dialog. Null when the page does not hold the ledger row. */
-  balance_before: number | null;
-  balance_after: number | null;
+  status: TransactionStatus;
 }
 
 interface DeleteTransactionDialogProps {
@@ -30,8 +26,19 @@ interface DeleteTransactionDialogProps {
   businessId: string;
   /** The row being deleted; null while the dialog is closed. */
   transaction: DeletableTransaction | null;
+  /** The customer's balance now; leave out when it is not known. */
+  currentBalance?: number | null;
   /** Shown as a "Void instead" link; omit to hide it. */
   onVoidInstead?: (id: string) => void;
+}
+
+/** In whole paise, so 0.3 minus 0.1 is exactly 0.2. */
+function balanceSentence(t: DeletableTransaction, current: number | null | undefined): string {
+  if (current == null) return "";
+  if (t.status === "voided") return `, and ${t.customer_name}'s balance will stay ${formatMoney(current)}`;
+  const effect = Math.round(t.amount * 100) * (t.type === "charge" ? 1 : -1);
+  const after = (Math.round(current * 100) - effect) / 100;
+  return `, and ${t.customer_name}'s balance will change from ${formatMoney(current)} to ${formatMoney(after)}`;
 }
 
 /**
@@ -47,6 +54,7 @@ export function DeleteTransactionDialog({
   onOpenChange,
   businessId,
   transaction,
+  currentBalance,
   onVoidInstead,
 }: DeleteTransactionDialogProps) {
   const [reason, setReason] = useState("");
@@ -60,11 +68,7 @@ export function DeleteTransactionDialog({
   if (!transaction) return null;
 
   const typeLabel = transaction.type === "charge" ? "Charge" : "Payment";
-  const balanceSentence =
-    transaction.balance_before !== null && transaction.balance_after !== null
-      ? `, and ${transaction.customer_name}'s balance will change from ${formatMoney(transaction.balance_before)} to ${formatMoney(transaction.balance_after)}`
-      : "";
-  const description = `${typeLabel} of ${formatMoney(transaction.amount)} for ${transaction.customer_name} on ${formatDate(transaction.occurred_at)} will be removed${balanceSentence}. You can restore it from Recently deleted.`;
+  const description = `${typeLabel} of ${formatMoney(transaction.amount)} for ${transaction.customer_name} on ${formatDate(transaction.occurred_at)} will be removed${balanceSentence(transaction, currentBalance)}. You can restore it from Recently deleted.`;
 
   return (
     <ConfirmDialog

@@ -567,9 +567,9 @@ function DialogsSection() {
           amount: 50000,
           occurred_at: "2026-10-20T10:00:00+00:00",
           customer_name: "Rahim Uddin",
-          balance_before: 100000,
-          balance_after: 50000,
+          status: "active",
         }}
+        currentBalance={100000}
         onVoidInstead={() => toastSuccess("Void instead (demo)")}
       />
     </Section>

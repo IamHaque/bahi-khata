@@ -98,6 +98,7 @@ export function useCustomerBalance(customerId: string, businessId: string) {
   return useQuery({
     queryKey: customerKeys.balance(customerId, businessId),
     queryFn: () => getCustomerBalance(customerId, businessId),
+    enabled: Boolean(customerId),
   });
 }
 
