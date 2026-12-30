@@ -60,7 +60,7 @@ function parseCsvLine(line: string): string[] {
 }
 
 // Plain digits, or groups in Western (123,456) or Indian (1,23,456) style.
-const AMOUNT = /^(?:₹ ?)?(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/;
+const AMOUNT = /^(?:₹ ?)?(?:\d+|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d?(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/;
 
 function validateAmount(value: string): number | null {
   const text = value.trim();

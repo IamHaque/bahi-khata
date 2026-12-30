@@ -305,7 +305,7 @@ describe("R4 dates, amounts and row numbers", () => {
     expect(parseRow(text, "2024-01-05").validRows[0]?.amount).toBe(amount);
   });
 
-  it.each(["1 2", "1,2,3", "12,34", "1.234", "-5", "0", "₹  5", "1e3", "1000000000"])(
+  it.each(["1 2", "1,2,3", "12,34", "1.234", "-5", "0", "₹  5", "1e3", "1000000000", "0,500", "00,500"])(
     "rejects the amount %j",
     (text) => {
       const result = parseRow(text, "2024-01-05");
