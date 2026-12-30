@@ -30,26 +30,9 @@ const session = {
   user: { email: "asha@example.com" },
 } as unknown as Session;
 
+// Newest first, as customer_ledger returns it.
 function ledgerFixture() {
   return [
-    {
-      id: "t1",
-      occurred_at: "2024-01-15T10:00:00.000Z",
-      type: "charge",
-      amount: 1500,
-      note: "Milk",
-      status: "posted",
-      balance_after: 1500,
-    },
-    {
-      id: "t2",
-      occurred_at: "2024-02-01T10:00:00.000Z",
-      type: "payment",
-      amount: 500,
-      note: "bKash",
-      status: "posted",
-      balance_after: 1000,
-    },
     {
       id: "t3",
       occurred_at: "2024-03-01T10:00:00.000Z",
@@ -59,7 +42,39 @@ function ledgerFixture() {
       status: "voided",
       balance_after: 1000,
     },
+    {
+      id: "t2",
+      occurred_at: "2024-02-01T10:00:00.000Z",
+      type: "payment",
+      amount: 500,
+      note: "bKash",
+      status: "active",
+      balance_after: 1000,
+    },
+    {
+      id: "t1",
+      occurred_at: "2024-01-15T10:00:00.000Z",
+      type: "charge",
+      amount: 1500,
+      note: "Milk",
+      status: "active",
+      balance_after: 1500,
+    },
   ];
+}
+
+/** The amount printed beside "Closing balance". */
+function closing() {
+  return screen.getByText("Closing balance").nextElementSibling?.textContent;
+}
+
+function setDate(label: "From" | "To", value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+/** The table's rows without the header row. */
+function bodyRows() {
+  return screen.getAllByRole("row").slice(1);
 }
 
 function renderPage() {
@@ -134,6 +149,83 @@ describe("StatementPage (S-39)", () => {
 
     expect(screen.getByText("No entries in this period.")).toBeTruthy();
     expect(screen.getByText("Closing balance")).toBeTruthy();
+  });
+
+  it("closes at the newest entry and prints oldest first", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(closing()).toBe("₹1,000.00");
+    expect(bodyRows()[0]?.textContent).toContain("Milk");
+  });
+
+  it("carries the earlier balance into a period with no entries", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    setDate("From", "2030-01-01");
+    expect(closing()).toBe("₹1,000.00");
+
+    setDate("From", "2024-01-20");
+    setDate("To", "2024-01-31");
+    expect(screen.getByText("No entries in this period.")).toBeTruthy();
+    expect(closing()).toBe("₹1,500.00");
+  });
+
+  it("closes at zero when the period ends before the first entry", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    setDate("To", "2023-12-31");
+    expect(closing()).toBe("₹0.00");
+  });
+
+  it("reverses the server's order for entries at the same instant", async () => {
+    const entry = {
+      occurred_at: "2024-01-15T10:00:00.000Z",
+      type: "charge",
+      amount: 100,
+      status: "active",
+    };
+    server.ledger = [
+      { ...entry, id: "b", note: "second", balance_after: 200 },
+      { ...entry, id: "a", note: "first", balance_after: 100 },
+    ];
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(bodyRows()[0]?.textContent).toContain("first");
+    expect(bodyRows()[1]?.textContent).toContain("second");
+    expect(closing()).toBe("₹200.00");
+  });
+
+  it("leaves the closing balance alone for a voided newest entry", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+    expect(closing()).toBe("₹1,000.00");
+
+    setDate("From", "2024-02-01");
+    expect(closing()).toBe("₹1,000.00");
+  });
+
+  it("closes at zero when every entry is voided", async () => {
+    server.ledger = ledgerFixture().map((row) => ({
+      ...row,
+      status: "voided",
+      balance_after: null,
+    }));
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(closing()).toBe("₹0.00");
+  });
+
+  it("closes an empty ledger at zero", async () => {
+    server.ledger = [];
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(closing()).toBe("₹0.00");
   });
 
   it("prints via the browser", async () => {

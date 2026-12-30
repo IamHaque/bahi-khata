@@ -10,6 +10,7 @@ import { useCustomerLedger } from "@/features/transactions/hooks";
 import type { CustomerLedgerRow } from "@/features/transactions/api";
 import { cn } from "@/lib/utils";
 import { formatDate, formatMoney } from "@/lib/format";
+import { localDay } from "@/lib/localDay";
 import { paths } from "@/lib/paths";
 
 // S-39 — the printable statement: business name, customer, a period
@@ -17,17 +18,9 @@ import { paths } from "@/lib/paths";
 // closing balance. Every member may open and print it (Viewers
 // included). The running balances come straight from the customer_ledger
 // RPC (migration 0006) — `balance_after` is cumulative from the start
-// of time, so the closing balance of a PERIOD is the last visible
+// of time, so the closing balance of a PERIOD is the newest visible
 // row's balance_after, and with no rows in the period it is the
-// standing at the period's end (the last entry on or before `to`).
-
-/** The entry's day in the BROWSER's timezone, matching the date inputs. */
-function localDay(iso: string): string {
-  const date = new Date(iso);
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
-}
+// standing at the period's end (the newest entry on or before `to`).
 
 // A stable empty list: the memos below must not re-run just because
 // the query has no data yet (a `?? []` would allocate every render).
@@ -45,7 +38,11 @@ export function StatementPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
-  const rows = ledgerQuery.data ?? EMPTY_LEDGER;
+  // The server returns newest first; a statement reads oldest to newest.
+  const rows = useMemo(
+    () => [...(ledgerQuery.data ?? EMPTY_LEDGER)].reverse(),
+    [ledgerQuery.data],
+  );
   const visible = useMemo(
     () =>
       rows.filter((row) => {
@@ -58,13 +55,12 @@ export function StatementPage() {
   );
 
   const closingBalance = useMemo(() => {
-    if (visible.length > 0) {
-      return visible[visible.length - 1]!.balance_after;
-    }
-    const asOf = to
+    const upToEnd = to
       ? rows.filter((row) => localDay(row.occurred_at) <= to)
       : rows;
-    return asOf.length > 0 ? (asOf[asOf.length - 1]?.balance_after ?? 0) : 0;
+    const last = visible[visible.length - 1] ?? upToEnd[upToEnd.length - 1];
+    // balance_after is empty while a ledger holds only voided entries.
+    return last?.balance_after ?? 0;
   }, [visible, rows, to]);
 
   if (ledgerQuery.isPending || businessQuery.isPending || customerQuery.isPending) {
@@ -226,7 +222,7 @@ export function StatementPage() {
                       {row.note ?? "—"}
                     </td>
                     <td className="py-2 text-right font-medium tabular-nums print:text-black">
-                      {formatMoney(row.balance_after)}
+                      {formatMoney(row.balance_after ?? 0)}
                     </td>
                   </tr>
                 );
