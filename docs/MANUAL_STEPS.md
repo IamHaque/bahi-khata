@@ -5,8 +5,8 @@ file is the ordered, copy-paste procedure for everything that needs a human
 with dashboard or CLI access. Each entry names the exact files, the order,
 and how to verify success.
 
-**Current state:** v3.2.1 is live. v3.2.2 is a client-only release that is
-**not rolled out yet** (see "v3.2.2 client rollout" at the end). The database
+**Current state:** v3.2.2 is live. It is a client-only release
+(see "v3.2.2 client rollout" at the end). The database
 schema is the **seven-file v3.2 chain** described in section 0 below
 (consolidated baseline + two v3/v3.1 migrations + four v3.2 migrations).
 v3.2.1 and v3.2.2 are client-only; the database chain did not change.
@@ -1434,7 +1434,11 @@ The completed v3.2.1 human checklist is recorded in PROGRESS.md.
 
 ## v3.2.2 client rollout
 
-**Not rolled out yet.** There are **no database changes** in v3.2.2: run no
+Merged into `master` in PR #10 as `7033ba7` on 2026-12-31. GitHub CI passed on
+that commit and Vercel reported its deployment complete. The checks under
+"Verify after release" are still open.
+
+There are **no database changes** in v3.2.2: run no
 SQL, and leave the seven applied migrations as they are. What changes for
 users is in [RELEASE-NOTES-v3.2.2.md](RELEASE-NOTES-v3.2.2.md).
 

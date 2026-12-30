@@ -148,7 +148,7 @@ business is the `/b/:businessId` in the URL.
 - `docs/UI-CONTRACT.md` — the visual/interaction rules every screen follows
 - `docs/SECURITY.md` — threats, controls, how to re-run the proofs
 - `docs/RLS.md` — the row-level-security picture per table and role
-- `docs/RELEASE-NOTES-v3.2.2.md` — bug fixes (not released yet), known limits and client-only rollback
+- `docs/RELEASE-NOTES-v3.2.2.md` — bug fixes, known limits and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.1.md` — patch fixes, verification and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.md` — what changed for users in v3.2 + rollout and rollback guide
 - `docs/RELEASE-NOTES-v3.md` — what changed for users in v3.1 + pre-deploy checklist

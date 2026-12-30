@@ -1,6 +1,6 @@
 # BahiKhata v3.2.2
 
-**Status:** Not released yet.
+**Status:** Released 2026-12-31, merged in PR #10 (`7033ba7`). The checks on the live site are still open.
 
 This client release fixes wrong figures, lost or doubled data and misleading
 messages. **There are no database changes**: all seven applied migrations remain
