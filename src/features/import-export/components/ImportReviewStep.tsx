@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import type { Choice, Choices, ImportReview, ImportSelection } from "../reviewImport";
@@ -34,6 +34,9 @@ export function ImportReviewStep({
   onCheckAgain,
 }: ImportReviewStepProps) {
   const reasonId = useId();
+  const noteRef = useRef<HTMLDivElement>(null);
+  // "Check again" unmounts the pressed button: move focus so the note is read.
+  useEffect(() => noteRef.current?.focus(), []);
   const { match, range, customersByKey } = review;
   const { rows, undecided } = selection;
   const allInvalid =
@@ -45,7 +48,11 @@ export function ImportReviewStep({
   return (
     <section className="space-y-4">
       {checkedAgain && (
-        <div className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm text-foreground">
+        <div
+          ref={noteRef}
+          tabIndex={-1}
+          className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm text-foreground"
+        >
           <p>
             Your ledger was checked again. Rows saved by the earlier try are
             under Already recorded.

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { ErrorState } from "@/components/app/ErrorState";
 import { Button } from "@/components/ui/button";
@@ -32,8 +33,14 @@ export function MembershipErrorScreen({
           onRetry={onRetry}
         />
       </div>
-      {/* Supabase clears the local session even when the call fails. */}
-      <Button variant="outline" onClick={() => void signOut().catch(() => {})}>
+      <Button
+        variant="outline"
+        onClick={() =>
+          void signOut().catch(() =>
+            toast.error("Could not sign out. Check your connection and try again."),
+          )
+        }
+      >
         Sign out
       </Button>
     </main>

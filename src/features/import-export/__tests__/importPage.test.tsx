@@ -922,6 +922,26 @@ describe("ImportPage unknown outcome (R8)", () => {
     expect(button("Check again")).toBeNull();
   });
 
+  it("moves focus to the note after a check, not on a first review", async () => {
+    server.importError = new AppError("network", "Network error.");
+    renderPage();
+    await uploadLines(THREE);
+    const send = await screen.findByRole("button", {
+      name: "Import 3 transactions",
+    });
+    expect(document.activeElement).toBe(document.body);
+    await userEvent.click(send);
+    await checkAgain();
+
+    const note = (await screen.findByText(CHECKED)).parentElement;
+    expect(document.activeElement).toBe(note);
+
+    // The note's own button unmounts the review too.
+    await checkAgain();
+    const again = (await screen.findByText(CHECKED)).parentElement;
+    expect(document.activeElement).toBe(again);
+  });
+
   it("clears the choices, since the rows may have moved", async () => {
     server.recorded = [entry()];
     server.importError = new AppError("network", "Network error.");

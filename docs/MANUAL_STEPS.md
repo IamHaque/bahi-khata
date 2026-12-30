@@ -813,7 +813,7 @@ Prerequisites: migrations 0001-0006b applied.
      resulting balance = current balance + the file's effect,
      New/Existing), the error table with row numbers and reasons
      (including "Customer is archived. Restore them first."), and the
-     only forward button is **Import N valid transactions**. The
+     only forward button is **Import N transactions**. The
      over-limit rejections: a file over 5 MB or 10,001 rows is refused
      before any preview.
    - Import → Done: counts come from the database ("Imported N

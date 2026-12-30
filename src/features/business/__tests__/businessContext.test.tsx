@@ -11,6 +11,7 @@ import {
 import { businessKeys } from "@/lib/queryKeys";
 import { AppError } from "@/lib/AppError";
 import type { Memberships } from "@/features/business/api";
+import { toast } from "sonner";
 
 const authState = vi.hoisted(() => ({ session: null as Session | null }));
 const signOut = vi.hoisted(() => vi.fn(async () => {}));
@@ -28,6 +29,10 @@ vi.mock("@/contexts/AuthContext", () => ({
     signInWithGoogle: async () => {},
     signOut,
   }),
+}));
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("@/features/business/api", () => ({
@@ -133,6 +138,7 @@ beforeEach(() => {
   membershipState.impl = null;
   membershipState.calls = 0;
   signOut.mockClear();
+  vi.mocked(toast.error).mockClear();
 });
 
 describe("S-14 business resolution provider", () => {
@@ -268,6 +274,24 @@ describe("S-14 business resolution provider", () => {
     );
 
     expect(signOut).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("says so when signing out from the failure screen fails", async () => {
+    authState.session = session;
+    membershipState.impl = networkFailure;
+    signOut.mockRejectedValueOnce(new Error("offline"));
+
+    renderProvider();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out" }),
+    );
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Could not sign out. Check your connection and try again.",
+      ),
+    );
   });
 
   async function refetchFailing(impl: () => Promise<Memberships>) {
