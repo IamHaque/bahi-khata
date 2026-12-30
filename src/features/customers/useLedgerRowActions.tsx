@@ -7,6 +7,7 @@ import { useRestoreTransaction } from "@/features/transactions/hooks";
 import type { CustomerLedgerRow } from "@/features/transactions/api";
 import type { LedgerEntry } from "@/features/customers/components/LedgerTable";
 import { formatMoney } from "@/lib/format";
+import { toastError } from "@/lib/toast";
 
 interface LedgerRowActionsOptions {
   businessId: string;
@@ -49,8 +50,7 @@ export function useLedgerRowActions({
               { id: row.id },
               {
                 onSuccess: () => toast.success("Transaction restored."),
-                onError: () =>
-                  toast.error("Could not restore the transaction. Try again."),
+                onError: (err) => toastError("restore the transaction", err),
               },
             ),
         },

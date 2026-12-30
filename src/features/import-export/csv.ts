@@ -6,7 +6,7 @@
 /** A leading =, +, - or @ marks a cell as a would-be formula. */
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
-/** A + and digits can only be a phone number, never a working formula. */
+/** Kept as typed, though a spreadsheet may work one like +880-1711 out as arithmetic. */
 const PLAIN_PHONE = /^\+(?=.*\d)[\d ()-]+$/;
 
 interface CsvNumber { kind: "number"; value: number }

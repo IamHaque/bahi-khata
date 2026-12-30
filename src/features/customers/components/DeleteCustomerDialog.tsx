@@ -74,7 +74,7 @@ export function DeleteCustomerDialog({
                   onClick: () => {
                     restore.mutate(logId, {
                       onSuccess: () => toast.success("Restored"),
-                      onError: () => toastError("restore the customer"),
+                      onError: (err) => toastError("restore the customer", err),
                     });
                   },
                 },
@@ -111,7 +111,7 @@ export function DeleteCustomerDialog({
                 { id: customer.id, archived: true },
                 {
                   onSuccess: () => toast.success("Customer archived"),
-                  onError: () => toastError("archive the customer"),
+                  onError: (err) => toastError("archive the customer", err),
                 },
               );
             }}

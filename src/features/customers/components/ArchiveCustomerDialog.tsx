@@ -2,6 +2,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { toast } from "sonner";
 import { useCustomerTransactionCount, useSetCustomerArchived } from "../hooks";
 import type { CustomerListRow } from "../api";
+import { toastError } from "@/lib/toast";
 
 interface ArchiveCustomerDialogProps {
   open: boolean;
@@ -44,13 +45,13 @@ export function ArchiveCustomerDialog({
           onClick: () =>
             void archive
               .mutateAsync({ id: customer.id, archived: false })
-              .catch(() => {
-                toast.error("Could not restore the customer. Try again.");
+              .catch((err) => {
+                toastError("restore the customer", err);
               }),
         },
       });
-    } catch {
-      toast.error("Could not archive the customer. Try again.");
+    } catch (err) {
+      toastError("archive the customer", err);
     }
   };
 

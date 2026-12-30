@@ -37,6 +37,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("signOut (R26)", () => {
@@ -60,6 +61,20 @@ describe("signOut (R26)", () => {
     expect(events).toContain("SIGNED_OUT");
     await supabase.auth.stopAutoRefresh();
   }, 90_000);
+
+  it("signs out when the browser says online but the server cannot be reached", async () => {
+    vi.useFakeTimers();
+    storeSession(now() - 60);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    const { supabase, authStorageKey, signOut } = await load();
+
+    const done = expect(signOut()).resolves.toBeUndefined();
+    await vi.advanceTimersByTimeAsync(120_000); // supabase-js retries the refresh first
+    await done;
+
+    expect(localStorage.getItem(authStorageKey)).toBeNull();
+    await supabase.auth.stopAutoRefresh();
+  });
 
   it("calls the server once when online", async () => {
     storeSession(now() + 3600);

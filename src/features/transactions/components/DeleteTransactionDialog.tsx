@@ -92,7 +92,7 @@ export function DeleteTransactionDialog({
                   onClick: () => {
                     restore.mutate(logId, {
                       onSuccess: () => toast.success("Restored"),
-                      onError: () => toastError("restore the transaction"),
+                      onError: (err) => toastError("restore the transaction", err),
                     });
                   },
                 },

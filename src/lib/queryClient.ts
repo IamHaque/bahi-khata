@@ -5,7 +5,7 @@ import {
   QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { AppError, toAppError } from "@/lib/AppError";
+import { AppError, OFFLINE_MESSAGE, toAppError } from "@/lib/AppError";
 import { businessKeys } from "@/lib/queryKeys";
 
 /**
@@ -41,8 +41,9 @@ export function createAppQueryClient(): QueryClient {
     }),
     mutationCache: new MutationCache({
       onMutate: () => {
-        if (!onlineManager.isOnline()) {
-          throw new AppError("network", "You are offline. Nothing was saved. Check your connection and try again.");
+        // onlineManager starts as online; navigator covers an app opened offline.
+        if (!navigator.onLine || !onlineManager.isOnline()) {
+          throw new AppError("network", OFFLINE_MESSAGE);
         }
       },
       onError: (error) => {

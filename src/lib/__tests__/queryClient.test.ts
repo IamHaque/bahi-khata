@@ -10,7 +10,10 @@ function run(mutationFn: MutationOptions["mutationFn"]) {
   return client.getMutationCache().build(client, { mutationFn: mutationFn! }).execute(undefined);
 }
 
-afterEach(() => onlineManager.setOnline(true));
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+});
 
 describe("mutations and the network (R20)", () => {
   it("sends nothing while offline, not even after reconnecting", async () => {
@@ -22,6 +25,15 @@ describe("mutations and the network (R20)", () => {
       message: "You are offline. Nothing was saved. Check your connection and try again.",
     });
     onlineManager.setOnline(true);
+    expect(mutationFn).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the app was opened offline", async () => {
+    // onlineManager starts as online until the browser fires an event.
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const mutationFn = vi.fn(async () => "saved");
+
+    await expect(run(mutationFn)).rejects.toMatchObject({ code: "network" });
     expect(mutationFn).not.toHaveBeenCalled();
   });
 
