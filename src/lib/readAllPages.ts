@@ -10,6 +10,7 @@ export interface PageResult {
  * Reads a whole list, whatever the server's row limit is. The caller's
  * query must ask for an exact count and order by something unique.
  * Fails as a whole: a short list that looks complete is worse than an error.
+ * shortcut: a delete plus an insert between two pages keeps the total and can miss or double a row; page by key if lists change that fast.
  */
 export async function readAllPages<T>(
   fetchPage: (from: number, to: number) => PromiseLike<PageResult>,

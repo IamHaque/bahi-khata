@@ -625,6 +625,10 @@ describe("business scoping (required — S-20)", () => {
       { method: "order", args: ["id", { ascending: true }] },
     ]);
     expect(calls).toContainEqual({ method: "range", args: [0, 999] });
+    expect(calls).toContainEqual({
+      method: "select",
+      args: ["id, name, phone, archived_at", { count: "exact" }],
+    });
     expect(state.rpcCalls).toEqual([]);
   });
 
