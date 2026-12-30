@@ -174,6 +174,11 @@ owner_race() {
   fi
   check_b "$2, $3" "$6"
   one_owner "$n" || fail "$2, $3: the owner row and owner_id disagree"
+  # An expected success must have moved the business, or a transfer that did nothing would pass.
+  if [[ -z $6 ]]; then
+    [[ "$("${PSQL[@]}" -c "select owner_id from public.businesses where id = '$(biz "$n")'")" == "$(member "$n")" ]] ||
+      fail "$2, $3: the business did not move to the new owner"
+  fi
   [[ $failed == 1 ]] || echo "ok: $2, $3"
   failed=$((failed | before))
 }
