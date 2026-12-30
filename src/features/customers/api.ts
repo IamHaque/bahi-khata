@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
 import { ilikeContains } from "@/lib/search";
+import { readAllPages } from "@/lib/readAllPages";
 import type { Customer } from "@/types";
 
 export type CustomerInput = Pick<Customer, "name"> &
@@ -27,17 +28,18 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function listCustomers(businessId: string): Promise<Customer[]> {
   return guard(async () => {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .eq("business_id", businessId)
-      // S-30: every picker and the dashboard's customer feed read this —
-      // archived customers step out of them; restore brings them back.
-      .is("archived_at", null)
-      .order("name", { ascending: true });
-
-    if (error) throw error;
-    return data as Customer[];
+    return readAllPages<Customer>((from, to) =>
+      supabase
+        .from("customers")
+        .select("*", { count: "exact" })
+        .eq("business_id", businessId)
+        // S-30: every picker and the dashboard's customer feed read this —
+        // archived customers step out of them; restore brings them back.
+        .is("archived_at", null)
+        .order("name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
   });
 }
 

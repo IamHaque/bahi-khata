@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
 import { ilikeContains } from "@/lib/search";
+import { readAllPages } from "@/lib/readAllPages";
 import type {
   Transaction,
   TransactionStatus,
@@ -92,16 +93,19 @@ export async function getCustomerLedger(
   businessId: string,
 ): Promise<CustomerLedgerRow[]> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("customer_ledger", {
-      p_customer_id: customerId,
-      p_business_id: businessId,
-    });
-
-    if (error) throw error;
-
-    const rows = (data ?? []) as Array<
+    const rows = await readAllPages<
       Omit<CustomerLedgerRow, "updated_by_name">
-    >;
+    >((from, to) =>
+      supabase
+        .rpc(
+          "customer_ledger",
+          { p_customer_id: customerId, p_business_id: businessId },
+          { count: "exact" },
+        )
+        .order("occurred_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
 
     // Resolve the last editor for the badge in one extra query — there
     // is no transactions→profiles foreign key to embed through
@@ -354,24 +358,24 @@ export async function getAllCustomerBalances(
   businessId: string,
 ): Promise<Record<string, number>> {
   return guard(async () => {
-    const { data, error } = await supabase
-      .from("customer_balances")
-      .select("id, balance")
-      .eq("business_id", businessId)
-      // S-30 (documented touch-zone stretch): archived customers are
-      // left out of totals — the customers-page strip and the dashboard
-      // compute "Owes you / You owe" straight from this feed. The view
-      // still carries archived rows (the Archived filter needs their
-      // balances), so the exclusion belongs here, at the totals' source.
-      .is("archived_at", null);
-
-    if (error) throw error;
+    const rows = await readAllPages<{ id: string; balance: number }>(
+      (from, to) =>
+        supabase
+          .from("customer_balances")
+          .select("id, balance", { count: "exact" })
+          .eq("business_id", businessId)
+          // S-30 (documented touch-zone stretch): archived customers are
+          // left out of totals — the customers-page strip and the dashboard
+          // compute "Owes you / You owe" straight from this feed. The view
+          // still carries archived rows (the Archived filter needs their
+          // balances), so the exclusion belongs here, at the totals' source.
+          .is("archived_at", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+    );
 
     const balances: Record<string, number> = {};
-    for (const row of (data ?? []) as Array<{
-      id: string;
-      balance: number;
-    }>) {
+    for (const row of rows) {
       balances[row.id] = row.balance;
     }
 
@@ -604,32 +608,31 @@ export async function transactionRollup(
   params: TransactionRollupParams = {},
 ): Promise<TransactionRollupRow[]> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("transaction_rollup", {
-      p_business_id: businessId,
-      p_from: params.range?.start ?? null,
-      p_to: params.range?.end ?? null,
-      p_type:
-        params.type === "charge" || params.type === "payment"
-          ? params.type
-          : null,
-      p_customer_id: params.customerId ?? null,
-      p_search: params.search?.trim() || null,
-      p_include_voided: params.includeVoided ?? false,
-      p_granularity: params.granularity ?? null,
-      p_timezone: currentTimeZone(),
-    });
+    const rows = await readAllPages<TransactionRollupRow>((from, to) =>
+      supabase
+        .rpc(
+          "transaction_rollup",
+          {
+            p_business_id: businessId,
+            p_from: params.range?.start ?? null,
+            p_to: params.range?.end ?? null,
+            p_type:
+              params.type === "charge" || params.type === "payment"
+                ? params.type
+                : null,
+            p_customer_id: params.customerId ?? null,
+            p_search: params.search?.trim() || null,
+            p_include_voided: params.includeVoided ?? false,
+            p_granularity: params.granularity ?? null,
+            p_timezone: currentTimeZone(),
+          },
+          { count: "exact" },
+        )
+        .order("period_start", { ascending: false, nullsFirst: false })
+        .range(from, to),
+    );
 
-    if (error) throw error;
-
-    return (
-      (data ?? []) as Array<{
-        period_start: string | null;
-        entries: number;
-        total_charged: number;
-        total_paid: number;
-        net: number;
-      }>
-    ).map((row) => ({
+    return rows.map((row) => ({
       period_start: row.period_start,
       entries: Number(row.entries),
       total_charged: Number(row.total_charged),
