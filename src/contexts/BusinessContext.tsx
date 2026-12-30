@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMemberships } from "@/features/business/hooks";
 import { BusinessBootSkeleton } from "@/features/business/components/BusinessBootSkeleton";
+import { MembershipErrorScreen } from "@/features/business/components/MembershipErrorScreen";
 import type { BusinessRole, BusinessSummary } from "@/features/business/api";
 import { toAppError, type AppError } from "@/lib/AppError";
 
@@ -19,7 +20,7 @@ export interface BusinessContextValue {
   business: BusinessSummary | null;
   role: BusinessRole | null;
   isOwner: boolean;
-  /** Transitional (until S-20): null for a healthy "none". */
+  /** Set only while status is "forbidden". */
   error: AppError | null;
 }
 
@@ -59,22 +60,18 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    // With data already loaded, only permission loss changes anything:
+    // a failed background refresh keeps the page as it is (R10).
     if (memberships.isError) {
       const error = toAppError(memberships.error);
-      // Permission loss becomes "forbidden" (surfaced properly in S-27).
       if (error.code === "forbidden") {
         return { ...none(error), status: "forbidden" };
       }
-      // Transitional: any other failure (e.g. migrations not yet applied
-      // at first deploy) behaves like v1 — status "none", data unscoped.
-      return none(error);
     }
 
-    // Transitional until S-17 routes exist: the active business is the
-    // user's own business, or none. Member-only users land on none and
-    // get their invitation flow in S-24.
+    // The active business is the user's own business, or none.
     const own =
-      memberships.data.businesses.find((b) => b.isOwner) ?? null;
+      memberships.data?.businesses.find((b) => b.isOwner) ?? null;
     if (!own) return none();
 
     return {
@@ -90,6 +87,16 @@ export function BusinessProvider({ children }: { children: ReactNode }) {
   // before any page mounts.
   if (session && value.status === "loading") {
     return <BusinessBootSkeleton />;
+  }
+
+  // Nothing can be decided without a first answer, so no page mounts.
+  if (session && !memberships.data && memberships.isError) {
+    return (
+      <MembershipErrorScreen
+        forbidden={toAppError(memberships.error).code === "forbidden"}
+        onRetry={() => void memberships.refetch()}
+      />
+    );
   }
 
   return (
