@@ -421,6 +421,8 @@ export async function getDashboardSummary(
  */
 export interface TransactionListRow extends Transaction {
   customer: { id: string; name: string; phone: string | null };
+  /** Arrives through `*`; the void's reason, shown on voided rows. */
+  void_reason?: string | null;
   /** The S-35 "Recorded by" label; null renders "Former member". */
   created_by_name?: string | null;
   /** The S-33 Edited badge's editor; null renders "Former member". */
@@ -435,6 +437,8 @@ export interface TransactionListParams {
   /** Substring over customer name, customer phone and the note. */
   search?: string;
   includeVoided?: boolean;
+  /** Backup only: also return entries of archived customers. */
+  includeArchived?: boolean;
   /** "occurred_at" (default) or "amount". */
   sort?: string;
   dir?: "asc" | "desc";
@@ -467,11 +471,13 @@ export async function queryTransactions(
         count: "exact",
       })
       .eq("business_id", businessId)
-      .is("customers.archived_at", null)
       .order(column, { ascending })
       // A deterministic tiebreak keeps paging stable across requests.
       .order("id", { ascending });
 
+    if (!params.includeArchived) {
+      query = query.is("customers.archived_at", null);
+    }
     if (params.range) {
       query = query
         .gte("occurred_at", params.range.start)

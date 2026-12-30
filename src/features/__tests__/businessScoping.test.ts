@@ -430,6 +430,23 @@ describe("business scoping (required — S-20)", () => {
     expect(result.rows[0]!.customer.name).toBe("Asha Verma");
   });
 
+  it("queryTransactions drops the archived-customer filter only when includeArchived is set (R3)", async () => {
+    const archivedFilter = {
+      method: "is",
+      args: ["customers.archived_at", null],
+    };
+
+    await queryTransactions("b1", { page: 1, pageSize: 25 });
+    expect(state.chains[0]).toContainEqual(archivedFilter);
+
+    await queryTransactions("b1", {
+      includeArchived: true,
+      page: 1,
+      pageSize: 25,
+    });
+    expect(state.chains[1]).not.toContainEqual(archivedFilter);
+  });
+
   it("transaction_rollup carries the business scope, filter set and browser timezone (S-35)", async () => {
     state.rpcValue = [
       {
