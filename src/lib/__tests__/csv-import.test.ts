@@ -301,6 +301,7 @@ describe("R4 dates, amounts and row numbers", () => {
   it.each([
     ["₹1,500", 1500], ["₹ 1,500", 1500], ["1,23,456.50", 123456.5], ["123,456.50", 123456.5],
     ["1500", 1500], ["999999999.99", 999999999.99],
+    ["12,34,567.89", 1234567.89], ["0.50", 0.5],
   ])("accepts the amount %s", (text, amount) => {
     expect(parseRow(text, "2024-01-05").validRows[0]?.amount).toBe(amount);
   });
@@ -328,5 +329,37 @@ describe("R4 dates, amounts and row numbers", () => {
   it("takes the first non-blank line as the header", () => {
     const result = parseAndValidateCsv(`\n\n${HEADER}\nAsha,charge,10,2024-01-05`);
     expect(result.validRows[0]?.rowNumber).toBe(4);
+  });
+});
+
+describe("values beyond the header columns", () => {
+  const tooMany = [
+    {
+      rowNumber: 2,
+      field: "row",
+      message: "Too many values. Put quotes around text or amounts that contain a comma",
+    },
+  ];
+
+  it.each([
+    ["customer_name,type,date,amount", "Asha,charge,2024-01-05,1,500"],
+    ["customer_name,type,date,amount,note", "Asha,charge,2024-01-05,1,500,Milk"],
+    ["customer_name,type,date,amount,note", "Asha,charge,2024-01-05,10,milk, bread"],
+  ])("refuses a row with more values than %s", (header, line) => {
+    const result = parseAndValidateCsv(`${header}\n${line}`);
+    expect(result.validRows).toHaveLength(0);
+    expect(result.invalidRows).toEqual(tooMany);
+  });
+
+  it('accepts a quoted "1,500" in the last column', () => {
+    const result = parseAndValidateCsv('customer_name,type,date,amount\nAsha,charge,2024-01-05,"1,500"');
+    expect(result.invalidRows).toEqual([]);
+    expect(result.validRows[0]?.amount).toBe(1500);
+  });
+
+  it("accepts trailing empty values", () => {
+    const result = parseAndValidateCsv("customer_name,type,date,amount\nAsha,charge,2024-01-05,10,, ,");
+    expect(result.invalidRows).toEqual([]);
+    expect(result.validRows).toHaveLength(1);
   });
 });

@@ -22,6 +22,7 @@ frozen. No new npm dependencies were added.
 - Write dates as `2024-01-05`, `05/01/2024` or `05-01-2024`, with two digits for the day and the month. Dates that do not exist, or are in the future, are refused.
 - Entries you imported earlier keep the date they were saved with. If a day and month were swapped then, importing that file again can add those entries a second time. Check them, and void the wrong ones.
 - Amounts such as `₹1,500`, `1,23,456.50` and `123,456.50` work. Amounts with spaces inside the number, wrongly placed commas or more than two decimals are refused, and so is a comma group that starts with zero, such as `0,500`. One space right after `₹` is accepted.
+- A row with more values than the header has columns is now refused. Before, the extra values were dropped, so `1,500` without quotes was read as 1. Put quotes around text or amounts that contain a comma.
 - Before importing, you see the first and last date found in your file, and counts shown as plain numbers, not money.
 - Error messages give the line number in your file and say what is accepted.
 - **Importing a file again no longer doubles your entries.** Rows already in your ledger are skipped, including ones you voided. Voided entries stay voided.

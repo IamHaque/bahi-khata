@@ -133,6 +133,16 @@ export function parseAndValidateCsv(csvContent: string): {
 
   for (const { text, rowNumber: rowNum } of lines.slice(1)) {
     const values = parseCsvLine(text);
+    // An unquoted comma shifts the text into an extra value, which would be lost.
+    if (values.slice(headers.length).some((value) => value !== "")) {
+      invalidRows.push({
+        rowNumber: rowNum,
+        field: "row",
+        message: "Too many values. Put quotes around text or amounts that contain a comma",
+      });
+      continue;
+    }
+
     const row: Record<string, string> = {};
     for (let j = 0; j < headers.length; j++) {
       row[headers[j] ?? ""] = values[j] ?? "";
