@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { ilikeContains } from "@/lib/search";
 import type {
   Transaction,
   TransactionStatus,
@@ -453,6 +454,11 @@ export interface TransactionListResult {
   total: number;
 }
 
+const LIST_SELECT = "*, customer:customers!inner(id, name, phone)";
+// The empty embed returns no columns. It exists so one OR can span the
+// customer's name and phone and the entry's own note.
+const SEARCH_SELECT = `${LIST_SELECT}, match:customers()` as typeof LIST_SELECT;
+
 export async function queryTransactions(
   businessId: string,
   params: TransactionListParams,
@@ -460,6 +466,7 @@ export async function queryTransactions(
   return guard(async () => {
     const ascending = params.dir === "asc";
     const column = params.sort === "amount" ? "amount" : "occurred_at";
+    const search = params.search?.trim();
 
     let query = supabase
       .from("transactions")
@@ -467,16 +474,14 @@ export async function queryTransactions(
       // filter drop archived customers' rows entirely (the scenario
       // "Archived customers") — their history lives on their own
       // detail page, not in the cross-customer feed.
-      .select("*, customer:customers!inner(id, name, phone)", {
-        count: "exact",
-      })
+      .select(search ? SEARCH_SELECT : LIST_SELECT, { count: "exact" })
       .eq("business_id", businessId)
       .order(column, { ascending })
       // A deterministic tiebreak keeps paging stable across requests.
       .order("id", { ascending });
 
     if (!params.includeArchived) {
-      query = query.is("customers.archived_at", null);
+      query = query.is("customer.archived_at", null);
     }
     if (params.range) {
       query = query
@@ -492,13 +497,13 @@ export async function queryTransactions(
     if (!params.includeVoided) {
       query = query.neq("status", "voided");
     }
-    const search = params.search?.trim();
     if (search) {
-      // One OR across the customer columns and the note: the embedded
-      // paths filter the transaction through the !inner join.
-      query = query.or(
-        `customers.name.ilike.%${search}%,customers.phone.ilike.%${search}%,note.ilike.%${search}%`,
-      );
+      const pattern = ilikeContains(search);
+      query = query
+        .or(`name.ilike.${pattern},phone.ilike.${pattern}`, {
+          referencedTable: "match",
+        })
+        .or(`match.not.is.null,note.ilike.${pattern}`);
     }
 
     const from = (params.page - 1) * params.pageSize;

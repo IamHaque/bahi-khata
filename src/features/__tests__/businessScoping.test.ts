@@ -370,7 +370,7 @@ describe("business scoping (required — S-20)", () => {
       },
       type: "charge",
       customerId: "c9",
-      search: "asha",
+      search: "a,b",
       includeVoided: false,
       page: 2,
       pageSize: 25,
@@ -386,11 +386,14 @@ describe("business scoping (required — S-20)", () => {
     // "Archived customers": their money leaves this page entirely).
     expect(calls).toContainEqual({
       method: "select",
-      args: ["*, customer:customers!inner(id, name, phone)", { count: "exact" }],
+      args: [
+        "*, customer:customers!inner(id, name, phone), match:customers()",
+        { count: "exact" },
+      ],
     });
     expect(calls).toContainEqual({
       method: "is",
-      args: ["customers.archived_at", null],
+      args: ["customer.archived_at", null],
     });
     // Voided rows stay out unless explicitly included.
     expect(calls).toContainEqual({ method: "neq", args: ["status", "voided"] });
@@ -405,14 +408,18 @@ describe("business scoping (required — S-20)", () => {
       method: "lt",
       args: ["occurred_at", "2026-11-01T00:00:00.000Z"],
     });
-    // One OR across the customer columns and the note, filtered through
-    // the !inner join.
-    expect(calls.find((c) => c.method === "or")).toEqual({
-      method: "or",
-      args: [
-        "customers.name.ilike.%asha%,customers.phone.ilike.%asha%,note.ilike.%asha%",
-      ],
-    });
+    // The empty `match` embed carries the name/phone test, so one OR can
+    // span it and the entry's note.
+    expect(calls.filter((c) => c.method === "or")).toEqual([
+      {
+        method: "or",
+        args: [
+          'name.ilike."%a,b%",phone.ilike."%a,b%"',
+          { referencedTable: "match" },
+        ],
+      },
+      { method: "or", args: ['match.not.is.null,note.ilike."%a,b%"'] },
+    ]);
     // Paged server-side: page 2 of 25 → rows 25..49.
     expect(calls).toContainEqual({ method: "range", args: [25, 49] });
 
@@ -433,11 +440,17 @@ describe("business scoping (required — S-20)", () => {
   it("queryTransactions drops the archived-customer filter only when includeArchived is set (R3)", async () => {
     const archivedFilter = {
       method: "is",
-      args: ["customers.archived_at", null],
+      args: ["customer.archived_at", null],
     };
 
     await queryTransactions("b1", { page: 1, pageSize: 25 });
     expect(state.chains[0]).toContainEqual(archivedFilter);
+    // Without a search: the plain select and no OR at all.
+    expect(state.chains[0]).toContainEqual({
+      method: "select",
+      args: ["*, customer:customers!inner(id, name, phone)", { count: "exact" }],
+    });
+    expect(state.chains[0]!.some((c) => c.method === "or")).toBe(false);
 
     await queryTransactions("b1", {
       includeArchived: true,
