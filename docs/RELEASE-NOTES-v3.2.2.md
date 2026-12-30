@@ -21,12 +21,12 @@ frozen. No new npm dependencies were added.
 - **Dates are read day first.** `05/01/2024` is now 5 January. Before, it was read as 1 May.
 - Write dates as `2024-01-05`, `05/01/2024` or `05-01-2024`, with two digits for the day and the month. Dates that do not exist, or are in the future, are refused.
 - Entries you imported earlier keep the date they were saved with. If a day and month were swapped then, importing that file again can add those entries a second time. Check them, and void the wrong ones.
-- Amounts such as `₹1,500`, `1,23,456.50` and `123,456.50` work. Amounts with spaces, wrongly placed commas or more than two decimals are refused, and so is a comma group that starts with zero, such as `0,500`.
+- Amounts such as `₹1,500`, `1,23,456.50` and `123,456.50` work. Amounts with spaces inside the number, wrongly placed commas or more than two decimals are refused, and so is a comma group that starts with zero, such as `0,500`. One space right after `₹` is accepted.
 - Before importing, you see the first and last date found in your file, and counts shown as plain numbers, not money.
 - Error messages give the line number in your file and say what is accepted.
 - **Importing a file again no longer doubles your entries.** Rows already in your ledger are skipped, including ones you voided. Voided entries stay voided.
 - If a row looks like a recorded entry that was changed, you choose "Add as new" or "Skip". Import waits until you have chosen for every such row. "Add as new" keeps the old entry too, so both count.
-- You are also shown entries from earlier imports that are not in this file. Nothing happens to them. An entry already shown beside a changed row is not listed again.
+- You are also shown entries from earlier imports that are not in this file, for the customers in this file and dated between its first and last date. Nothing happens to them. An entry already shown beside a changed row is not listed again.
 - Long lists on this screen show 100 rows at a time. After the import you see how many rows were skipped.
 - You are warned when a new customer has the same name or phone as one you already have.
 - If two of your customers have the same name and phone, rows go to the one added first. If that one is archived, restore them first.
@@ -56,7 +56,7 @@ frozen. No new npm dependencies were added.
 - Import only compares entries between the first and last date in your file. If you correct a date so that it falls outside them, the row counts as new.
 - Two people importing at the same moment can still add the same entries twice.
 - Entries already doubled in your ledger stay until you void them.
-- If a list of more than 1,000 rows changes while it is loading, you are asked to try again. If one row is removed and another added at that very moment, one row may be missing or shown twice until you reload the page.
+- If a list of more than 1,000 rows changes while it is loading, you are asked to try again. If one row is removed and another added at that very moment, a row may then be missing or appear twice on screen or in a downloaded file. Reload the page, or download the file again.
 
 ## Verification and acceptance
 
