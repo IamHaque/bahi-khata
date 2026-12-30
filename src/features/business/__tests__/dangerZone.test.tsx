@@ -215,9 +215,21 @@ describe("S-19 delete business", () => {
 
     const alert = await within(dialog).findByRole("alert");
     expect(within(dialog).queryByText("58 customers")).toBeNull();
+    let finishCount!: () => void;
+    const counted = await businessApi.getBusinessImpact();
+    businessApi.getBusinessImpact.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishCount = () => resolve(counted);
+      }),
+    );
     await userEvent.click(
       within(alert).getByRole("button", { name: "Try again" }),
     );
+    expect(await within(dialog).findByText(/^Counting what/)).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(within(dialog).queryByText("58 customers")).toBeNull();
+
+    finishCount();
     expect(await within(dialog).findByText("58 customers")).toBeTruthy();
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });

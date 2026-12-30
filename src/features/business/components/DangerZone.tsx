@@ -50,6 +50,7 @@ export function DangerZone({
   const {
     data: impact,
     isError: impactFailed,
+    isFetching: counting,
     refetch: refetchImpact,
   } = useBusinessImpact(businessId, open);
   // S-39: the pre-delete copy — the same runner Settings uses.
@@ -127,8 +128,8 @@ export function DangerZone({
           </DialogHeader>
 
           <ul className="grid grid-cols-2 gap-2 text-sm text-foreground">
-            {/* The error first: a failed recount keeps the old numbers. */}
-            {impactFailed ? (
+            {/* A failed recount keeps the old numbers: never show them. */}
+            {impactFailed && !counting ? (
               <li className="col-span-2">
                 <div
                   role="alert"
@@ -144,7 +145,7 @@ export function DangerZone({
                   </Button>
                 </div>
               </li>
-            ) : impact ? (
+            ) : impact && !impactFailed ? (
               <>
                 <li className="rounded-md bg-muted px-3 py-2">
                   {`${impact.customerCount} ${impact.customerCount === 1 ? "customer" : "customers"}`}
