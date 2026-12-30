@@ -33,11 +33,11 @@ case "$host" in
   *) [[ "${ALLOW_REMOTE_SCRATCH_DB:-}" == "1" ]] || refuse "the host is not this computer (set ALLOW_REMOTE_SCRATCH_DB=1 for a scratch database elsewhere)" ;;
 esac
 
-found=$(psql "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "select count(*) from (values ('public.businesses'), ('public.customers'), ('public.transactions')) as t(name) where to_regclass(t.name) is not null") ||
+found=$(psql "$DATABASE_URL" -X -At -v ON_ERROR_STOP=1 -c "select count(*) from (values ('public.businesses'), ('public.customers'), ('public.transactions')) as t(name) where to_regclass(t.name) is not null" 2>/dev/null) ||
   refuse "could not look inside the database"
 [[ "$found" == "0" ]] || refuse "the database already holds BahiKhata tables; use an empty one"
 
-PSQL=(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q)
+PSQL=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -q)
 
 echo "==> installing the Supabase stub"
 "${PSQL[@]}" -f supabase/tests/ci/supabase_stub.sql
