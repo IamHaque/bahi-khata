@@ -1,4 +1,3 @@
-import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { ErrorState } from "@/components/app/ErrorState";
 import { Button } from "@/components/ui/button";
@@ -33,14 +32,8 @@ export function MembershipErrorScreen({
           onRetry={onRetry}
         />
       </div>
-      <Button
-        variant="outline"
-        onClick={() =>
-          void signOut().catch(() =>
-            toast.error("Could not sign out. Check your connection and try again."),
-          )
-        }
-      >
+      {/* A failed call usually still clears the local session; with an expired token it can stay. */}
+      <Button variant="outline" onClick={() => void signOut().catch(() => {})}>
         Sign out
       </Button>
     </main>
