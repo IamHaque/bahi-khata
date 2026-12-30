@@ -79,6 +79,11 @@ plain "encoded dot" "$(url db%2Eabc.supabase.co/postgres)"
 refused "keyword string" "host=localhost dbname=x password=$pw"
 plain "empty host" "$(url /postgres)"
 
+# The cases above are also refused as Supabase or remote hosts; these only the plain-host rule stops.
+for hosted in localhost,db.example.org localhost@db.example.org db%2Eexample.org; do
+  refused "$hosted, remote allowed" "$(url "$hosted/postgres")" ALLOW_REMOTE_SCRATCH_DB=1
+done
+
 run "$(url localhost:5432/postgres)" FAKE_FOUND=1
 [[ $code -ne 0 ]] && grep -q REFUSED "$tmp/err" && ! grep -q -- ' -f ' "$PSQL_LOG" || fail "database already used"
 no_password "database already used"

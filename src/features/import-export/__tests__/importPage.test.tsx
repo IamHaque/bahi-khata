@@ -562,8 +562,9 @@ describe("ImportPage review step (R7)", () => {
     ]);
   });
 
-  it("shows 100 changed rows at a time; a group choice covers all of them", async () => {
-    const numbers = Array.from({ length: 150 }, (_, i) => i);
+  // One more row than a page holds.
+  async function uploadChanged() {
+    const numbers = Array.from({ length: 101 }, (_, i) => i);
     server.recorded = numbers.map((i) =>
       entry({ id: `t${i}`, amount: i + 1001, note: `n${i}` }),
     );
@@ -572,15 +573,25 @@ describe("ImportPage review step (R7)", () => {
       HEADER,
       ...numbers.map((i) => `${ASHA},charge,${i + 1},2024-01-15,n${i}`),
     ]);
-    const shown = () =>
-      document.querySelectorAll('[aria-label$="what to do"]').length;
+    expect(await screen.findByText("Looks changed (101)")).toBeTruthy();
+  }
+  const shown = () =>
+    document.querySelectorAll('[aria-label$="what to do"]').length;
 
-    expect(await screen.findByText("Looks changed (150)")).toBeTruthy();
+  it("shows 100 changed rows at a time, then the rest", async () => {
+    await uploadChanged();
+
     expect(shown()).toBe(100);
-    await userEvent.click(screen.getByText("Add all as new"));
-    expect(screen.getByText("Import 150 transactions")).toBeTruthy();
     await userEvent.click(screen.getByText("Show more"));
-    expect(shown()).toBe(150);
+    expect(shown()).toBe(101);
+  });
+
+  it("applies a group choice to the rows not shown too", async () => {
+    await uploadChanged();
+    expect(shown()).toBe(100);
+
+    await userEvent.click(screen.getByText("Add all as new"));
+    expect(screen.getByText("Import 101 transactions")).toBeTruthy();
 
     await userEvent.click(screen.getByText("Skip all"));
     expect(screen.getByText(NOTHING_NEW)).toBeTruthy();

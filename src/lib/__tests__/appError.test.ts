@@ -116,6 +116,12 @@ describe("toAppError", () => {
     expect(err.answered).toBe(false);
   });
 
+  it("maps a timed-out DOMException to network, unanswered", () => {
+    const err = toAppError(new DOMException("x", "TimeoutError"));
+    expect(err.code).toBe("network");
+    expect(err.answered).toBe(false);
+  });
+
   it.each(["P0001", "42501", "23505", "57014", "PGRST116"])(
     "records that the database answered for %s",
     (code) => {
