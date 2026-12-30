@@ -201,6 +201,27 @@ describe("S-19 delete business", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
+  it("shows the error, not the old numbers, when a recount fails", async () => {
+    renderSettings();
+    const first = await openDialog();
+    await within(first).findByText("58 customers");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    businessApi.getBusinessImpact.mockRejectedValueOnce(
+      new AppError("unknown", "boom"),
+    );
+    const dialog = await openDialog();
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(within(dialog).queryByText("58 customers")).toBeNull();
+    await userEvent.click(
+      within(alert).getByRole("button", { name: "Try again" }),
+    );
+    expect(await within(dialog).findByText("58 customers")).toBeTruthy();
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("still allows deletion when the counts fail", async () => {
     businessApi.getBusinessImpact.mockRejectedValue(
       new AppError("unknown", "boom"),

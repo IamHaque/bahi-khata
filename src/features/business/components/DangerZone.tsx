@@ -127,22 +127,8 @@ export function DangerZone({
           </DialogHeader>
 
           <ul className="grid grid-cols-2 gap-2 text-sm text-foreground">
-            {impact ? (
-              <>
-                <li className="rounded-md bg-muted px-3 py-2">
-                  {`${impact.customerCount} ${impact.customerCount === 1 ? "customer" : "customers"}`}
-                </li>
-                <li className="rounded-md bg-muted px-3 py-2">
-                  {`${impact.transactionCount} ${impact.transactionCount === 1 ? "transaction" : "transactions"}`}
-                </li>
-                <li className="rounded-md bg-muted px-3 py-2">
-                  {`${impact.memberCount} ${impact.memberCount === 1 ? "member" : "members"}`}
-                </li>
-                <li className="rounded-md bg-muted px-3 py-2">
-                  {`${impact.invitationCount} pending ${impact.invitationCount === 1 ? "invitation" : "invitations"}`}
-                </li>
-              </>
-            ) : impactFailed ? (
+            {/* The error first: a failed recount keeps the old numbers. */}
+            {impactFailed ? (
               <li className="col-span-2">
                 <div
                   role="alert"
@@ -158,6 +144,21 @@ export function DangerZone({
                   </Button>
                 </div>
               </li>
+            ) : impact ? (
+              <>
+                <li className="rounded-md bg-muted px-3 py-2">
+                  {`${impact.customerCount} ${impact.customerCount === 1 ? "customer" : "customers"}`}
+                </li>
+                <li className="rounded-md bg-muted px-3 py-2">
+                  {`${impact.transactionCount} ${impact.transactionCount === 1 ? "transaction" : "transactions"}`}
+                </li>
+                <li className="rounded-md bg-muted px-3 py-2">
+                  {`${impact.memberCount} ${impact.memberCount === 1 ? "member" : "members"}`}
+                </li>
+                <li className="rounded-md bg-muted px-3 py-2">
+                  {`${impact.invitationCount} pending ${impact.invitationCount === 1 ? "invitation" : "invitations"}`}
+                </li>
+              </>
             ) : (
               <li className="col-span-2 rounded-md bg-muted px-3 py-2 text-muted-foreground">
                 Counting what this business holds…
