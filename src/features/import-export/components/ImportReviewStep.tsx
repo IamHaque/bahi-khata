@@ -17,6 +17,9 @@ interface ImportReviewStepProps {
   onChoose: (rowNumbers: number[], choice: Choice) => void;
   onImport: () => void;
   onReset: () => void;
+  /** True once "Check again" rebuilt this review after a lost reply. */
+  checkedAgain: boolean;
+  onCheckAgain: () => void;
 }
 
 export function ImportReviewStep({
@@ -27,6 +30,8 @@ export function ImportReviewStep({
   onChoose,
   onImport,
   onReset,
+  checkedAgain,
+  onCheckAgain,
 }: ImportReviewStepProps) {
   const reasonId = useId();
   const { match, range, customersByKey } = review;
@@ -39,6 +44,25 @@ export function ImportReviewStep({
 
   return (
     <section className="space-y-4">
+      {checkedAgain && (
+        <div className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm text-foreground">
+          <p>
+            Your ledger was checked again. Rows saved by the earlier try are
+            under Already recorded.
+          </p>
+          {canImport && (
+            <>
+              <p>
+                A slow import may still be finishing. Wait a minute and check
+                again before you import.
+              </p>
+              <Button variant="outline" onClick={onCheckAgain}>
+                Check again
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <ReviewSummary fileName={fileName} review={review} selection={selection} />
       <ChangedRows rows={match.changed} choices={choices} onChoose={onChoose} />
       <DuplicateCustomers duplicates={review.duplicates} />

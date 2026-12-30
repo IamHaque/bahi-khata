@@ -3,6 +3,9 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
+import { QueryClient } from "@tanstack/react-query";
+import { AppError } from "@/lib/AppError";
+import { customerKeys, transactionKeys } from "@/lib/queryKeys";
 import { renderApp } from "@/test/app-render";
 import { paths, routePatterns } from "@/lib/paths";
 import { ImportPage } from "@/features/import-export/pages/ImportPage";
@@ -330,8 +333,10 @@ describe("ImportPage (S-38)", () => {
 
   it("a failed import rolls everything back and the retry can succeed", async () => {
     renderPage();
-    server.importError = new Error(
+    server.importError = new AppError(
+      "unknown",
       "Customer is archived. Restore them first.",
+      { answered: true },
     );
 
     await uploadLines([
@@ -735,6 +740,28 @@ describe("ImportPage review step (R7)", () => {
     expect(await screen.findByText(/3 will be added/)).toBeTruthy();
   });
 
+  it("forgets the choices when another file is chosen", async () => {
+    server.recorded = [entry()];
+    const changed = [HEADER, `${ASHA},charge,1600,2024-01-15,Milk`];
+    renderPage();
+    await uploadLines(changed);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add as new" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Choose another file" }),
+    );
+    await uploadLines(changed, "again.csv");
+
+    const choice = await screen.findByRole("group", { name: "Row 2: what to do" });
+    for (const name of ["Add as new", "Skip"]) {
+      expect(
+        within(choice).getByRole("button", { name }).getAttribute("aria-pressed"),
+      ).toBe("false");
+    }
+    expect(importButton()).toHaveProperty("disabled", true);
+  });
+
   it("reports the recorded and skipped rows when done", async () => {
     server.recorded = [
       entry(),
@@ -762,5 +789,156 @@ describe("ImportPage review step (R7)", () => {
 
     expect(await screen.findByText("Import complete")).toBeTruthy();
     expect(screen.queryByText(/recorded and skipped|changed rows? w/)).toBeNull();
+  });
+});
+
+const LOST =
+  "The connection was lost before the reply arrived. We do not know whether the import was saved.";
+const READS_FIRST =
+  "Check again reads your ledger first, so nothing is added twice.";
+const CHECK_FAILED =
+  "Could not read your ledger. Check the connection and try again.";
+const CHECKED =
+  "Your ledger was checked again. Rows saved by the earlier try are under Already recorded.";
+const SLOW =
+  "A slow import may still be finishing. Wait a minute and check again before you import.";
+
+const button = (name: string) => screen.queryByRole("button", { name });
+
+async function importThree(error: Error) {
+  server.importError = error;
+  renderPage();
+  await uploadLines(THREE);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Import 3 transactions" }),
+  );
+}
+
+const lostReply = () => importThree(new AppError("network", "Network error."));
+
+const checkAgain = async () =>
+  userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+
+describe("ImportPage unknown outcome (R8)", () => {
+  it("keeps today's text for a refusal raised before sending", async () => {
+    await importThree(new AppError("forbidden", "View-only access."));
+
+    expect(
+      await screen.findByText(
+        /View-only access\. — nothing was imported; the whole file was rolled back\./,
+      ),
+    ).toBeTruthy();
+    expect(button("Try again")).toBeTruthy();
+    expect(button("Check again")).toBeNull();
+    await userEvent.click(button("Back to review")!);
+    expect(importButton()).toBeTruthy();
+  });
+
+  it.each([
+    ["a lost connection", new AppError("network", "Network error.")],
+    ["an error without a reply", new AppError("unknown", "Something went wrong.")],
+    ["a plain error", new Error("boom")],
+  ])("does not promise a rollback after %s", async (_, error) => {
+    await importThree(error);
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(LOST)).toBeTruthy();
+    expect(within(alert).getByText(READS_FIRST)).toBeTruthy();
+    expect(button("Check again")).toBeTruthy();
+    expect(button("Try again")).toBeNull();
+    expect(button("Back to review")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/nothing was imported/i);
+  });
+
+  it("finds nothing left to add after a save that did succeed", async () => {
+    await lostReply();
+    server.recorded = THREE_RECORDED;
+    await checkAgain();
+
+    expect(await screen.findByText(CHECKED)).toBeTruthy();
+    expect(screen.getByText(NOTHING_NEW)).toBeTruthy();
+    expect(screen.getByText("Already recorded (3)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+    expect(screen.queryByText(SLOW)).toBeNull();
+    expect(button("Check again")).toBeNull();
+  });
+
+  it("offers the rows again, with a warning, after a save that did not", async () => {
+    await lostReply();
+    await checkAgain();
+
+    expect(await screen.findByText(CHECKED)).toBeTruthy();
+    expect(screen.getByText(SLOW)).toBeTruthy();
+    expect(importButton().textContent).toBe("Import 3 transactions");
+    expect(button("Check again")).toBeTruthy();
+
+    // A new file starts without the earlier try's texts.
+    await userEvent.click(button("Choose another file")!);
+    await uploadLines(THREE);
+    expect(await screen.findByText(/3 will be added/)).toBeTruthy();
+    expect(screen.queryByText(CHECKED)).toBeNull();
+    expect(button("Check again")).toBeNull();
+  });
+
+  it("clears the choices, since the rows may have moved", async () => {
+    server.recorded = [entry()];
+    server.importError = new AppError("network", "Network error.");
+    renderPage();
+    await uploadLines([HEADER, `${ASHA},charge,1600,2024-01-15,Milk`]);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add as new" }),
+    );
+    await userEvent.click(importButton());
+    await checkAgain();
+
+    expect(await screen.findByText(CHECKED)).toBeTruthy();
+    expect(button("Add as new")!.getAttribute("aria-pressed")).toBe("false");
+    expect(importButton()).toHaveProperty("disabled", true);
+  });
+
+  it("says it is checking, and stays unknown when the check fails", async () => {
+    await lostReply();
+    let fail: (error: Error) => void = () => {};
+    importApi.getRecordedEntries.mockImplementationOnce(
+      () => new Promise<RecordedEntry[]>((_, reject) => (fail = reject)),
+    );
+    await checkAgain();
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Checking your ledger…");
+    expect(button("Check again")).toBeNull();
+
+    fail(new Error("lost"));
+    const alert = await screen.findByRole("alert");
+    expect(await within(alert).findByText(CHECK_FAILED)).toBeTruthy();
+    expect(within(alert).getByText(LOST)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+
+    await checkAgain();
+    expect(await screen.findByText(CHECKED)).toBeTruthy();
+  });
+
+  it("never leaves an unchecked review to import from", async () => {
+    await lostReply();
+    await checkAgain();
+    await screen.findByText(SLOW);
+    importApi.getRecordedEntries.mockRejectedValueOnce(new Error("lost"));
+    await checkAgain();
+
+    expect(await screen.findByText(CHECK_FAILED)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+    expect(button("Back to review")).toBeNull();
+  });
+
+  it("refreshes the cached lists even when the read then fails", async () => {
+    await lostReply();
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    importApi.getRecordedEntries.mockRejectedValueOnce(new Error("lost"));
+    await checkAgain();
+
+    expect(await screen.findByText(CHECK_FAILED)).toBeTruthy();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: customerKeys.all("b1") });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: transactionKeys.all("b1") });
+    invalidate.mockRestore();
   });
 });

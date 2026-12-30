@@ -7,11 +7,17 @@ import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/features/business/hooks";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { getAllCustomerBalances } from "@/features/transactions/api";
+import { toAppError } from "@/lib/AppError";
 import { paths } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { parseAndValidateCsv } from "@/lib/csv-import";
+import { ImportOutcome, type Outcome } from "../components/ImportOutcome";
 import { ImportReviewStep } from "../components/ImportReviewStep";
-import { useImportCustomers, useImportHistory } from "../hooks";
+import {
+  useImportCustomers,
+  useImportHistory,
+  useRefreshImportedLists,
+} from "../hooks";
 import { getRecordedEntries } from "../api";
 import {
   buildReview,
@@ -27,7 +33,8 @@ import {
 // validated and compared with the ledger before anything is written,
 // the review shows what will be added, skipped or changed (R7), a
 // partial import is an explicit choice, and the commit is
-// ONE atomic RPC (migration 0008) — a failure imports nothing at all.
+// ONE atomic RPC (migration 0008) — it imports everything or nothing,
+// though a lost reply leaves unknown which (R8).
 //
 // All v1 import rules stay in force through the shared v1 parser
 // (lib/csv-import.ts): whole-file validation, de-duplication by name
@@ -58,6 +65,7 @@ export function ImportPage() {
   const { can } = usePermissions();
   const customersQuery = useImportCustomers(businessId);
   const importMutation = useImportHistory(businessId);
+  const refreshLists = useRefreshImportedLists(businessId);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -71,7 +79,8 @@ export function ImportPage() {
     balances: Record<string, number>;
   } | null>(null);
   const [choices, setChoices] = useState<Choices>(new Map());
-  const [importError, setImportError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [checkedAgain, setCheckedAgain] = useState(false);
 
   const selection = useMemo(
     () => loaded && selectRows(loaded.review, choices, loaded.balances),
@@ -92,7 +101,7 @@ export function ImportPage() {
     setFileError(null);
     setLoaded(null);
     setChoices(new Map());
-    setImportError(null);
+    setOutcome(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -124,7 +133,6 @@ export function ImportPage() {
 
   async function handleFile(file: File) {
     setFileError(null);
-    setImportError(null);
 
     // Both limits are checked BEFORE the row parsing, as the PRD pins.
     if (file.size > MAX_FILE_BYTES) {
@@ -160,13 +168,14 @@ export function ImportPage() {
       setChecking(false);
     }
     setChoices(new Map());
+    setCheckedAgain(false);
     setFileName(file.name);
     setStep("review");
   }
 
   async function runImport() {
     if (!selection || selection.rows.length === 0 || selection.undecided > 0) return;
-    setImportError(null);
+    setOutcome(null);
     setStep("importing");
     try {
       await importMutation.mutateAsync({
@@ -182,11 +191,36 @@ export function ImportPage() {
       });
       setStep("done");
     } catch (err) {
-      // The database rolled the WHOLE import back — nothing partial.
-      setImportError(
-        err instanceof Error ? err.message : "The import failed.",
+      // Only a reply from the database, or a refusal before sending,
+      // proves that nothing was saved.
+      const error = toAppError(err);
+      setOutcome(
+        error.answered || error.code === "forbidden"
+          ? { kind: "refused", message: error.message }
+          : { kind: "unknown", checking: false, failed: false },
       );
     }
+  }
+
+  // The old review is unreachable until this succeeds: importing from it
+  // could record the file twice.
+  async function checkAgain() {
+    if (!loaded) return;
+    setStep("importing");
+    setOutcome({ kind: "unknown", checking: true, failed: false });
+    refreshLists();
+    try {
+      const fresh = await compareWithLedger(loaded.parsed);
+      setLoaded({ parsed: loaded.parsed, ...fresh });
+    } catch {
+      setOutcome({ kind: "unknown", checking: false, failed: true });
+      return;
+    }
+    // The rows these belonged to may have moved to another group.
+    setChoices(new Map());
+    setCheckedAgain(true);
+    setOutcome(null);
+    setStep("review");
   }
 
   // S-21: the viewer's page is the message itself — readable, with no
@@ -310,27 +344,20 @@ export function ImportPage() {
           onChoose={choose}
           onImport={() => void runImport()}
           onReset={reset}
+          checkedAgain={checkedAgain}
+          onCheckAgain={() => void checkAgain()}
         />
       )}
 
       {step === "importing" && (
         <section className="rounded-lg border border-border bg-card p-6 text-sm">
-          {importError ? (
-            <div className="space-y-4">
-              <p role="alert" className="text-destructive">
-                {importError} — nothing was imported; the whole file was
-                rolled back.
-              </p>
-              <div className="flex gap-3">
-                <Button onClick={() => void runImport()}>Try again</Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setStep("review")}
-                >
-                  Back to review
-                </Button>
-              </div>
-            </div>
+          {outcome ? (
+            <ImportOutcome
+              outcome={outcome}
+              onRetry={() => void runImport()}
+              onBack={() => setStep("review")}
+              onCheckAgain={() => void checkAgain()}
+            />
           ) : (
             <p role="status">
               Importing {selection?.rows.length ?? 0} transactions
