@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { readAllPages } from "@/lib/readAllPages";
 
 // S-38 — the import feature's two server calls: the customers the
 // preview matches against (every customer of THIS business, archived
@@ -26,23 +27,24 @@ export interface ImportCustomer {
 /**
  * Every customer of the business for the import's name+phone matching.
  * Archived rows are included on purpose (their matches must be
- * reported, not imported); deleted rows are gone for good.
+ * reported, not imported); deleted rows are gone for good. Oldest
+ * first, because import_history picks the oldest match.
  */
 export async function getImportCustomers(
   businessId: string,
 ): Promise<ImportCustomer[]> {
-  return guard(async () => {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("id, name, phone, archived_at")
-      .eq("business_id", businessId)
-      .is("deleted_at", null)
-      .order("name", { ascending: true });
-
-    if (error) throw error;
-
-    return (data ?? []) as ImportCustomer[];
-  });
+  return guard(() =>
+    readAllPages<ImportCustomer>((from, to) =>
+      supabase
+        .from("customers")
+        .select("id, name, phone, archived_at", { count: "exact" })
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  );
 }
 
 export interface ImportTransaction {

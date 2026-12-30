@@ -144,15 +144,22 @@ vi.mock("@/lib/supabase", () => ({
         // PostgREST builder (used by the balance-view reads and the S-33
         // two-step ledger read).
         then: (
-          onFulfilled?: (value: { data: unknown; error: null }) => unknown,
-        ) =>
-          Promise.resolve({
-            data:
-              state.resolveQueue.length > 0
-                ? state.resolveQueue.shift()
-                : state.resolveValue,
+          onFulfilled?: (value: {
+            data: unknown;
+            error: null;
+            count: number | null;
+          }) => unknown,
+        ) => {
+          const value =
+            state.resolveQueue.length > 0
+              ? state.resolveQueue.shift()
+              : state.resolveValue;
+          return Promise.resolve({
+            data: value,
             error: null,
-          }).then(onFulfilled),
+            count: Array.isArray(value) ? value.length : null,
+          }).then(onFulfilled);
+        },
       };
       return chain;
     }),
@@ -595,6 +602,12 @@ describe("business scoping (required — S-20)", () => {
     // Deleted rows are gone for good; archived rows stay IN the read so
     // the preview can report their matches as errors.
     expect(calls).toContainEqual({ method: "is", args: ["deleted_at", null] });
+    // Oldest first with a unique tiebreak (R7), read page by page (R6).
+    expect(calls.filter((c) => c.method === "order")).toEqual([
+      { method: "order", args: ["created_at", { ascending: true }] },
+      { method: "order", args: ["id", { ascending: true }] },
+    ]);
+    expect(calls).toContainEqual({ method: "range", args: [0, 999] });
     expect(state.rpcCalls).toEqual([]);
   });
 
