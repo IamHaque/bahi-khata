@@ -322,6 +322,27 @@ describe("downloadBusinessBackup (S-39)", () => {
     expect(downloadCsv).not.toHaveBeenCalled();
   });
 
+  it("downloads nothing when a customer is restored between the two customer reads", async () => {
+    const active = [customerRow("A")];
+    serve(active, [], []);
+    vi.mocked(queryCustomers).mockImplementation(async (_id, params) =>
+      params?.status === "archived"
+        ? { items: [], total: 0, allTotal: active.length + 1 }
+        : { items: active, total: active.length, allTotal: active.length },
+    );
+
+    await expect(downloadBusinessBackup("b1", () => {})).rejects.toThrow();
+    expect(downloadCsv).not.toHaveBeenCalled();
+  });
+
+  it("downloads nothing when rows arrive without a count", async () => {
+    serve([], [], []);
+    vi.mocked(queryTransactions).mockResolvedValue({ rows: [entry("t1")], total: 0 });
+
+    await expect(downloadBusinessBackup("b1", () => {})).rejects.toThrow();
+    expect(downloadCsv).not.toHaveBeenCalled();
+  });
+
   it("downloads nothing when the entries fail after the customers were read", async () => {
     serve([customerRow("A")], [], []);
     vi.mocked(queryTransactions).mockRejectedValue(new Error("offline"));

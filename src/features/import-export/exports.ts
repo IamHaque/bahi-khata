@@ -124,14 +124,18 @@ async function readWholeList<T extends { id: string }>(
   onProgress: ExportProgress,
 ): Promise<T[]> {
   let size = PAGE_SIZE;
+  let total = 0;
   const rows = await readAllPages<T>(async (from) => {
     // The server may give fewer rows than asked; its page size then sets ours.
     if (from > 0 && from < size) size = from;
     if (from % size !== 0) throw incompleteBackup();
     const page = await readPage(from / size + 1, size);
     onProgress(from + page.rows.length, page.total);
+    total = page.total;
     return { data: page.rows, error: null, count: page.total };
   });
+  // A missing count arrives as 0 and would end the read after one page.
+  if (rows.length !== total) throw incompleteBackup();
   assertUniqueIds(rows);
   return rows;
 }
@@ -146,16 +150,19 @@ export async function downloadBusinessBackup(
   businessId: string,
   onProgress: ExportProgress,
 ): Promise<void> {
+  let activeCount = 0;
   const readCustomers = (status: "all" | "archived") =>
     readWholeList(async (page, pageSize) => {
       const result = await queryCustomers(businessId, { status, page, pageSize });
+      activeCount = result.allTotal;
       return { rows: result.items, total: result.total };
     }, onProgress);
 
-  const customers = [
-    ...(await readCustomers("all")),
-    ...(await readCustomers("archived")),
-  ];
+  const active = await readCustomers("all");
+  const archived = await readCustomers("archived");
+  // A customer restored between the two reads would be in neither.
+  if (activeCount !== active.length) throw incompleteBackup();
+  const customers = [...active, ...archived];
   // A customer archived between the two reads would be in both.
   assertUniqueIds(customers);
   const entries = await readWholeList(
