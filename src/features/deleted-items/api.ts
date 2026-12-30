@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { readAllPages } from "@/lib/readAllPages";
 
 // v3 (S-52) — the deletion_log: every hard delete stores the removed
 // row(s) so the owner can bring them back. The database enforces who
@@ -40,12 +41,49 @@ export interface ListDeletionLogOptions {
 }
 
 /**
+ * Actor id to display name. RLS shows co-members only, so someone who
+ * has since left is missing from the map. Batched to keep the address
+ * short, and paged in case the server's row limit is below a batch.
+ */
+async function actorNames(
+  rows: Array<{ deleted_by: string | null; restored_by: string | null }>,
+): Promise<Map<string, string | null>> {
+  const ids = [
+    ...new Set(
+      rows
+        .flatMap((row) => [row.deleted_by, row.restored_by])
+        .filter((id): id is string => typeof id === "string" && id !== ""),
+    ),
+  ];
+  const names = new Map<string, string | null>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const profiles = await readAllPages<{
+      id: string;
+      full_name: string | null;
+      email: string | null;
+    }>((from, to) =>
+      supabase
+        .from("profiles")
+        .select("id, full_name, email", { count: "exact" })
+        .in("id", batch)
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+    for (const profile of profiles) {
+      names.set(profile.id, profile.full_name ?? profile.email ?? null);
+    }
+  }
+  return names;
+}
+
+/**
  * The Recently deleted page's read. Scoped by business (S-20) and
  * RLS-filtered to the owner. `snapshot` (the full rows used by
  * restore_deleted) deliberately stays in the database — only the
  * display facts come back over the wire. Actor names are resolved in
- * one extra profiles lookup, exactly like the ledger's editor badge,
- * so no PostgREST embed is needed.
+ * a separate profiles lookup, like the ledger's editor badge, so no
+ * PostgREST embed is needed.
  */
 export async function listDeletionLog(
   businessId: string,
@@ -78,42 +116,8 @@ export async function listDeletionLog(
       Omit<DeletionLogEntry, "deleted_by_name" | "restored_by_name">
     >;
 
-    // One profiles lookup for every actor on the page (RLS shows
-    // co-members; someone who has since left resolves to nothing and
-    // the UI falls back to "Former member").
-    const actorIds = [
-      ...new Set(
-        rows
-          .flatMap((row) => [row.deleted_by, row.restored_by])
-          .filter((id): id is string => typeof id === "string" && id !== ""),
-      ),
-    ];
-    if (actorIds.length === 0) {
-      return rows.map((row) => ({
-        ...row,
-        deleted_by_name: null,
-        restored_by_name: null,
-      }));
-    }
-
-    const { data: profileData, error: profileError } = await supabase
-      .from("profiles")
-      .select("id, full_name, email")
-      .in("id", actorIds);
-    if (profileError) throw profileError;
-
-    const names = new Map(
-      (
-        (profileData ?? []) as Array<{
-          id: string;
-          full_name: string | null;
-          email: string | null;
-        }>
-      ).map((profile) => [
-        profile.id,
-        profile.full_name ?? profile.email ?? null,
-      ]),
-    );
+    // Someone who has since left has no name; the UI falls back to "Former member".
+    const names = await actorNames(rows);
     return rows.map((row) => ({
       ...row,
       deleted_by_name: row.deleted_by
@@ -207,17 +211,40 @@ export async function purgeDeletionLog(
 }
 
 /**
- * S-73 — exports up to 5000 deletion log entries without heavy snapshot.
+ * S-73 — exports every deletion log entry without the heavy snapshot.
+ * Reads the table: the export_deletion_log function stops at 5,000 rows.
  */
 export async function exportDeletionLog(
   businessId: string,
 ): Promise<DeletionLogExportRow[]> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("export_deletion_log", {
-      p_business_id: businessId,
+    const rows = await readAllPages<
+      Omit<DeletionLogExportRow, "deleter_name" | "restorer_name" | "amount"> & {
+        summary: { amount?: unknown; balance?: unknown };
+      }
+    >((from, to) =>
+      supabase
+        .from("deletion_log")
+        .select(
+          "id, entity_type, label, summary, reason, deleted_at, deleted_by, restored_at, restored_by",
+          { count: "exact" },
+        )
+        .eq("business_id", businessId)
+        .order("deleted_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+    const names = await actorNames(rows);
+    const nameOf = (id: string | null) => (id && names.get(id)) ?? "Former member";
+    return rows.map(({ summary, ...row }) => {
+      const amount = row.entity_type === "transaction" ? summary.amount : summary.balance;
+      return {
+        ...row,
+        deleter_name: nameOf(row.deleted_by),
+        restorer_name: row.restored_at ? nameOf(row.restored_by) : null,
+        amount: amount == null ? null : Number(amount),
+      };
     });
-    if (error) throw error;
-    return (data ?? []) as DeletionLogExportRow[];
   });
 }
 
