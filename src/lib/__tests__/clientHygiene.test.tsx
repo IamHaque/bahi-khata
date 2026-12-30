@@ -34,6 +34,8 @@ const SKIP_DIRS = new Set([
   ".vscode",
   ".idea",
   ".temp",
+  ".local",
+  "scratch",
 ]);
 const TEXT_EXTENSIONS = new Set([
   ".ts", ".tsx", ".js", ".jsx", ".cjs", ".mjs", ".json", ".md",

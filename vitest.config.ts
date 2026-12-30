@@ -11,7 +11,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    exclude: ["node_modules", "dist"],
+    exclude: ["node_modules", "dist", ".local/**", "scratch/**"],
     testTimeout: Number(process.env.VITEST_TEST_TIMEOUT ?? 5000),
   },
 });

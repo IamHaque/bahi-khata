@@ -12,19 +12,31 @@ needs no extra tooling.
 npm run test:sql          # = bash scripts/run-sql-tests.sh
 ```
 
-`DATABASE_URL` must point at a **scratch** database with all seven
-migrations applied in filename order — never a real Supabase project: the
-runner installs a stub `auth` schema and the `anon`/`authenticated` roles
-first (see `ci/supabase_stub.sql`). CI runs exactly this in the `sql` job
-against a throwaway `postgres:16` service.
+`DATABASE_URL` must point at an **empty scratch** database. The script
+installs a stub `auth` schema and the `anon`/`authenticated` roles (see
+`ci/supabase_stub.sql`), applies the migrations itself in filename order,
+then runs the suite. Do not apply them first. CI runs exactly this in the
+`sql` job against a throwaway `postgres:16` service.
+
+Before writing anything, the script refuses:
+
+- a Supabase host (`supabase.co`, `supabase.com` and their subdomains),
+  always;
+- a host that is not this computer, unless `ALLOW_REMOTE_SCRATCH_DB=1` is
+  set for a scratch database elsewhere;
+- an address whose host cannot be read plainly;
+- a database that already holds BahiKhata tables.
+
+It ignores psql start-up files and inherited `PGHOST`, `PGHOSTADDR`,
+`PGSERVICE` and `PGSERVICEFILE`.
 
 The runner stops at the first failure; success prints one NOTICE per
 section and ends with `==> SQL tests passed`.
 
 ## Structure
 
-- **One transaction, rolled back at the end** — nothing is ever committed,
-  so runs are repeatable and leave no data behind.
+- **One transaction, rolled back at the end** — the suite leaves no test
+  data behind. The migrations stay, so use a new database for each run.
 - **Shared helpers live at the top** (in `pg_temp`): fixture creators and
   assertion helpers used by every section.
 - **Each section runs inside its own savepoint** and ends with

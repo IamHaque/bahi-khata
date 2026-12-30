@@ -78,14 +78,14 @@ const sample: DeletableTransaction = {
   amount: 500,
   occurred_at: "2026-10-20T10:00:00+00:00",
   customer_name: "Rahim Uddin",
-  balance_before: 1000,
-  balance_after: 500,
+  status: "active",
 };
 
 function renderDialog(
   overrides: {
     transaction?: DeletableTransaction | null;
     onVoidInstead?: (id: string) => void;
+    currentBalance?: number | null;
   } = {},
 ) {
   const onOpenChange = vi.fn();
@@ -99,6 +99,9 @@ function renderDialog(
             onOpenChange={onOpenChange}
             businessId="b1"
             transaction={overrides.transaction ?? sample}
+            currentBalance={
+              "currentBalance" in overrides ? overrides.currentBalance : 45000
+            }
             onVoidInstead={overrides.onVoidInstead}
           />
         }
@@ -124,20 +127,42 @@ describe("DeleteTransactionDialog (S-54)", () => {
     const dialog = await screen.findByRole("dialog");
     within(dialog).getByText("Delete this transaction?");
     within(dialog).getByText(
-      `Charge of ${formatMoney(500)} for Rahim Uddin on ${formatDate("2026-10-20T10:00:00+00:00")} will be removed, and Rahim Uddin's balance will change from ${formatMoney(1000)} to ${formatMoney(500)}. You can restore it from Recently deleted.`,
+      `Charge of ${formatMoney(500)} for Rahim Uddin on ${formatDate("2026-10-20T10:00:00+00:00")} will be removed, and Rahim Uddin's balance will change from ₹45,000.00 to ₹44,500.00. You can restore it from Recently deleted.`,
     );
   });
 
-  it("omits the balance sentence when either balance is unknown", async () => {
+  it.each([
+    ["an edited charge", { status: "edited" }, "will change from ₹45,000.00 to ₹44,500.00"],
+    ["a payment", { type: "payment" }, "will change from ₹45,000.00 to ₹45,500.00"],
+    ["a voided entry", { status: "voided" }, "Rahim Uddin's balance will stay ₹45,000.00"],
+  ] as const)("words the balance for %s", async (_name, change, text) => {
+    renderDialog({ transaction: { ...sample, ...change } });
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(text);
+  });
+
+  it.each([
+    [500, 500, "from ₹500.00 to ₹0.00."],
+    [0.3, 0.1, "from ₹0.30 to ₹0.20."],
+  ])("subtracts in whole paise (%s minus %s)", async (current, amount, text) => {
     renderDialog({
-      transaction: { ...sample, balance_before: null, balance_after: null },
+      currentBalance: current,
+      transaction: { ...sample, amount },
     });
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).queryByText(/balance will change/),
-    ).toBeNull();
-    within(dialog).getByText(/You can restore it from Recently deleted/);
+    expect(dialog.textContent).toContain(text);
+    expect(dialog.textContent).not.toContain("-₹0.00");
   });
+
+  it.each([null, undefined])(
+    "omits the balance sentence when the balance is %s",
+    async (currentBalance) => {
+      renderDialog({ currentBalance });
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).queryByText(/balance will/)).toBeNull();
+      within(dialog).getByText(/You can restore it from Recently deleted/);
+    },
+  );
 
   it("offers the reason field as optional and capped at 200 characters", async () => {
     renderDialog();

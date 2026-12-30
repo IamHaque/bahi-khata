@@ -1,5 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { ilikeContains } from "@/lib/search";
+import { readAllPages } from "@/lib/readAllPages";
 import type {
   Transaction,
   TransactionStatus,
@@ -91,16 +93,19 @@ export async function getCustomerLedger(
   businessId: string,
 ): Promise<CustomerLedgerRow[]> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("customer_ledger", {
-      p_customer_id: customerId,
-      p_business_id: businessId,
-    });
-
-    if (error) throw error;
-
-    const rows = (data ?? []) as Array<
+    const rows = await readAllPages<
       Omit<CustomerLedgerRow, "updated_by_name">
-    >;
+    >((from, to) =>
+      supabase
+        .rpc(
+          "customer_ledger",
+          { p_customer_id: customerId, p_business_id: businessId },
+          { count: "exact" },
+        )
+        .order("occurred_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    );
 
     // Resolve the last editor for the badge in one extra query — there
     // is no transactions→profiles foreign key to embed through
@@ -353,24 +358,24 @@ export async function getAllCustomerBalances(
   businessId: string,
 ): Promise<Record<string, number>> {
   return guard(async () => {
-    const { data, error } = await supabase
-      .from("customer_balances")
-      .select("id, balance")
-      .eq("business_id", businessId)
-      // S-30 (documented touch-zone stretch): archived customers are
-      // left out of totals — the customers-page strip and the dashboard
-      // compute "Owes you / You owe" straight from this feed. The view
-      // still carries archived rows (the Archived filter needs their
-      // balances), so the exclusion belongs here, at the totals' source.
-      .is("archived_at", null);
-
-    if (error) throw error;
+    const rows = await readAllPages<{ id: string; balance: number }>(
+      (from, to) =>
+        supabase
+          .from("customer_balances")
+          .select("id, balance", { count: "exact" })
+          .eq("business_id", businessId)
+          // S-30 (documented touch-zone stretch): archived customers are
+          // left out of totals — the customers-page strip and the dashboard
+          // compute "Owes you / You owe" straight from this feed. The view
+          // still carries archived rows (the Archived filter needs their
+          // balances), so the exclusion belongs here, at the totals' source.
+          .is("archived_at", null)
+          .order("id", { ascending: true })
+          .range(from, to),
+    );
 
     const balances: Record<string, number> = {};
-    for (const row of (data ?? []) as Array<{
-      id: string;
-      balance: number;
-    }>) {
+    for (const row of rows) {
       balances[row.id] = row.balance;
     }
 
@@ -421,6 +426,8 @@ export async function getDashboardSummary(
  */
 export interface TransactionListRow extends Transaction {
   customer: { id: string; name: string; phone: string | null };
+  /** Arrives through `*`; the void's reason, shown on voided rows. */
+  void_reason?: string | null;
   /** The S-35 "Recorded by" label; null renders "Former member". */
   created_by_name?: string | null;
   /** The S-33 Edited badge's editor; null renders "Former member". */
@@ -435,6 +442,8 @@ export interface TransactionListParams {
   /** Substring over customer name, customer phone and the note. */
   search?: string;
   includeVoided?: boolean;
+  /** Backup only: also return entries of archived customers. */
+  includeArchived?: boolean;
   /** "occurred_at" (default) or "amount". */
   sort?: string;
   dir?: "asc" | "desc";
@@ -449,6 +458,11 @@ export interface TransactionListResult {
   total: number;
 }
 
+const LIST_SELECT = "*, customer:customers!inner(id, name, phone)";
+// The empty embed returns no columns. It exists so one OR can span the
+// customer's name and phone and the entry's own note.
+const SEARCH_SELECT = `${LIST_SELECT}, match:customers()` as typeof LIST_SELECT;
+
 export async function queryTransactions(
   businessId: string,
   params: TransactionListParams,
@@ -456,6 +470,7 @@ export async function queryTransactions(
   return guard(async () => {
     const ascending = params.dir === "asc";
     const column = params.sort === "amount" ? "amount" : "occurred_at";
+    const search = params.search?.trim();
 
     let query = supabase
       .from("transactions")
@@ -463,15 +478,15 @@ export async function queryTransactions(
       // filter drop archived customers' rows entirely (the scenario
       // "Archived customers") — their history lives on their own
       // detail page, not in the cross-customer feed.
-      .select("*, customer:customers!inner(id, name, phone)", {
-        count: "exact",
-      })
+      .select(search ? SEARCH_SELECT : LIST_SELECT, { count: "exact" })
       .eq("business_id", businessId)
-      .is("customers.archived_at", null)
       .order(column, { ascending })
       // A deterministic tiebreak keeps paging stable across requests.
       .order("id", { ascending });
 
+    if (!params.includeArchived) {
+      query = query.is("customer.archived_at", null);
+    }
     if (params.range) {
       query = query
         .gte("occurred_at", params.range.start)
@@ -486,13 +501,13 @@ export async function queryTransactions(
     if (!params.includeVoided) {
       query = query.neq("status", "voided");
     }
-    const search = params.search?.trim();
     if (search) {
-      // One OR across the customer columns and the note: the embedded
-      // paths filter the transaction through the !inner join.
-      query = query.or(
-        `customers.name.ilike.%${search}%,customers.phone.ilike.%${search}%,note.ilike.%${search}%`,
-      );
+      const pattern = ilikeContains(search);
+      query = query
+        .or(`name.ilike.${pattern},phone.ilike.${pattern}`, {
+          referencedTable: "match",
+        })
+        .or(`match.not.is.null,note.ilike.${pattern}`);
     }
 
     const from = (params.page - 1) * params.pageSize;
@@ -593,32 +608,31 @@ export async function transactionRollup(
   params: TransactionRollupParams = {},
 ): Promise<TransactionRollupRow[]> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("transaction_rollup", {
-      p_business_id: businessId,
-      p_from: params.range?.start ?? null,
-      p_to: params.range?.end ?? null,
-      p_type:
-        params.type === "charge" || params.type === "payment"
-          ? params.type
-          : null,
-      p_customer_id: params.customerId ?? null,
-      p_search: params.search?.trim() || null,
-      p_include_voided: params.includeVoided ?? false,
-      p_granularity: params.granularity ?? null,
-      p_timezone: currentTimeZone(),
-    });
+    const rows = await readAllPages<TransactionRollupRow>((from, to) =>
+      supabase
+        .rpc(
+          "transaction_rollup",
+          {
+            p_business_id: businessId,
+            p_from: params.range?.start ?? null,
+            p_to: params.range?.end ?? null,
+            p_type:
+              params.type === "charge" || params.type === "payment"
+                ? params.type
+                : null,
+            p_customer_id: params.customerId ?? null,
+            p_search: params.search?.trim() || null,
+            p_include_voided: params.includeVoided ?? false,
+            p_granularity: params.granularity ?? null,
+            p_timezone: currentTimeZone(),
+          },
+          { count: "exact" },
+        )
+        .order("period_start", { ascending: false, nullsFirst: false })
+        .range(from, to),
+    );
 
-    if (error) throw error;
-
-    return (
-      (data ?? []) as Array<{
-        period_start: string | null;
-        entries: number;
-        total_charged: number;
-        total_paid: number;
-        net: number;
-      }>
-    ).map((row) => ({
+    return rows.map((row) => ({
       period_start: row.period_start,
       entries: Number(row.entries),
       total_charged: Number(row.total_charged),

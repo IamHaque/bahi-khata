@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, act } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,6 +13,7 @@ import { AppError } from "@/lib/AppError";
 import type { Memberships } from "@/features/business/api";
 
 const authState = vi.hoisted(() => ({ session: null as Session | null }));
+const signOut = vi.hoisted(() => vi.fn(async () => {}));
 const membershipState = vi.hoisted(() => ({
   impl: null as null | (() => Promise<Memberships>),
   calls: 0,
@@ -24,7 +26,7 @@ vi.mock("@/contexts/AuthContext", () => ({
     user: authState.session?.user ?? null,
     loading: false,
     signInWithGoogle: async () => {},
-    signOut: async () => {},
+    signOut,
   }),
 }));
 
@@ -102,6 +104,7 @@ function makeTree(queryClient: QueryClient, probes = 1) {
         {Array.from({ length: probes }, (_, i) => (
           <Probe key={i} />
         ))}
+        <input aria-label="Draft" />
       </BusinessProvider>
     </QueryClientProvider>
   );
@@ -129,6 +132,7 @@ beforeEach(() => {
   authState.session = null;
   membershipState.impl = null;
   membershipState.calls = 0;
+  signOut.mockClear();
 });
 
 describe("S-14 business resolution provider", () => {
@@ -203,32 +207,105 @@ describe("S-14 business resolution provider", () => {
     expect(screen.getByTestId("error").textContent).toBe("none");
   });
 
-  it("maps permission errors to forbidden", async () => {
+  const networkFailure = async (): Promise<Memberships> => {
+    throw new AppError(
+      "network",
+      "Network error. Check your connection and try again.",
+    );
+  };
+  const refused = async (): Promise<Memberships> => {
+    throw new AppError("forbidden", "You do not have permission to do this.");
+  };
+
+  it("shows an error with a retry when the first read fails", async () => {
     authState.session = session;
-    membershipState.impl = async () => {
-      throw new AppError(
-        "forbidden",
-        "You do not have permission to do this.",
-      );
-    };
+    membershipState.impl = networkFailure;
 
     renderProvider();
-    await waitFor(first("forbidden"));
-    expect(screen.getByTestId("error").textContent).toBe("forbidden");
+
+    expect(
+      await screen.findByText("Could not load your businesses"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your data is safe. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.queryByTestId("status")).toBeNull();
+
+    membershipState.impl = async () => readyMemberships;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(first("ready"));
   });
 
-  it("treats non-permission failures as none (v1 unscoped behavior)", async () => {
+  it("shows its own screen when the first read is forbidden", async () => {
     authState.session = session;
-    membershipState.impl = async () => {
-      throw new AppError(
-        "network",
-        "Network error. Check your connection and try again.",
-      );
-    };
+    membershipState.impl = refused;
 
     renderProvider();
-    await waitFor(first("none"));
-    expect(screen.getByTestId("error").textContent).toBe("network");
+
+    expect(
+      await screen.findByText(
+        "You do not have permission to see this account's businesses",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Try again, or sign out and use another account."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByTestId("status")).toBeNull();
+  });
+
+  it("signs out from the failure screen", async () => {
+    authState.session = session;
+    membershipState.impl = networkFailure;
+
+    renderProvider();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out" }),
+    );
+
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  async function refetchFailing(impl: () => Promise<Memberships>) {
+    authState.session = session;
+    membershipState.impl = async () => readyMemberships;
+    const { queryClient } = renderProvider();
+    await waitFor(first("ready"));
+    await userEvent.type(screen.getByLabelText("Draft"), "half typed");
+
+    membershipState.impl = impl;
+    await act(() =>
+      queryClient.refetchQueries({ queryKey: businessKeys.memberships() }),
+    );
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState(businessKeys.memberships())?.status,
+      ).toBe("error"),
+    );
+  }
+
+  it("keeps the page when a background refetch fails", async () => {
+    await refetchFailing(networkFailure);
+
+    expect(screen.getByTestId("status").textContent).toBe("ready");
+    expect(screen.getByTestId("error").textContent).toBe("none");
+    expect(screen.getByLabelText<HTMLInputElement>("Draft").value).toBe(
+      "half typed",
+    );
+  });
+
+  it("turns forbidden on a refused refetch, children still mounted", async () => {
+    await refetchFailing(refused);
+
+    await waitFor(first("forbidden"));
+    expect(screen.getByTestId("error").textContent).toBe("forbidden");
+    expect(screen.getByLabelText<HTMLInputElement>("Draft").value).toBe(
+      "half typed",
+    );
   });
 
   it("renders signed-out users immediately, without a skeleton", () => {

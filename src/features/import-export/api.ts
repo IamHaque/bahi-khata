@@ -1,11 +1,13 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { readAllPages } from "@/lib/readAllPages";
+import type { RecordedEntry } from "./matchImport";
 
-// S-38 — the import feature's two server calls: the customers the
-// preview matches against (every customer of THIS business, archived
-// included — an archived match is a row error, never a silent skip)
-// and the ONE atomic import RPC (migration 0008) that either imports
-// the whole file or nothing at all.
+// S-38 — the import feature's server calls: what the preview matches
+// against — the recorded entries in the file's dates, and every
+// customer of THIS business (archived included: an archived match is a
+// row error, never a silent skip) — and the ONE atomic import RPC
+// (migration 0008) that either imports the whole file or nothing at all.
 
 async function guard<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -26,23 +28,49 @@ export interface ImportCustomer {
 /**
  * Every customer of the business for the import's name+phone matching.
  * Archived rows are included on purpose (their matches must be
- * reported, not imported); deleted rows are gone for good.
+ * reported, not imported); deleted rows are gone for good. Oldest
+ * first, because import_history picks the oldest match.
  */
 export async function getImportCustomers(
   businessId: string,
 ): Promise<ImportCustomer[]> {
-  return guard(async () => {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("id, name, phone, archived_at")
-      .eq("business_id", businessId)
-      .is("deleted_at", null)
-      .order("name", { ascending: true });
+  return guard(() =>
+    readAllPages<ImportCustomer>((from, to) =>
+      supabase
+        .from("customers")
+        .select("id, name, phone, archived_at", { count: "exact" })
+        .eq("business_id", businessId)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  );
+}
 
-    if (error) throw error;
-
-    return (data ?? []) as ImportCustomer[];
-  });
+/**
+ * Recorded entries from `start` up to, not including, `end`, of every
+ * status and source: a voided or hand-typed entry is still recorded.
+ */
+export async function getRecordedEntries(
+  businessId: string,
+  range: { start: string; end: string },
+): Promise<RecordedEntry[]> {
+  return guard(() =>
+    readAllPages<RecordedEntry>((from, to) =>
+      supabase
+        .from("transactions")
+        .select("id, customer_id, type, amount, occurred_at, note, status, source", {
+          count: "exact",
+        })
+        .eq("business_id", businessId)
+        .gte("occurred_at", range.start)
+        .lt("occurred_at", range.end)
+        .order("occurred_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
+  );
 }
 
 export interface ImportTransaction {

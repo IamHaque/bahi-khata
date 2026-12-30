@@ -191,6 +191,26 @@ describe("S-16 landing resolver", () => {
     );
   });
 
+  it("never goes to onboarding without a membership answer", async () => {
+    const read = vi.fn(async (): Promise<Memberships> => {
+      throw new Error("offline");
+    });
+    membershipState.impl = read;
+
+    renderApp(
+      <>
+        <LocationProbe />
+        <LandingResolver />
+      </>,
+      { session },
+    );
+
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    // Give a (wrong) redirect time to happen.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByTestId("location").textContent).toBe("/");
+  });
+
   it("shows only the skeleton while deciding — no intermediate page", async () => {
     activeBusinessState.status = "loading";
     membershipState.impl = async () => nowhereMemberships;

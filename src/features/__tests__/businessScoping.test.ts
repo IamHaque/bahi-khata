@@ -40,28 +40,69 @@ const state = vi.hoisted(() => ({
   // S-31: override for the customer_ledger RPC's rows (null = the
   // dashboard_summary shape the dashboard tests assert on).
   rpcValue: null as unknown,
+  // R6: paging. The RPC chain records its options and order/range apart
+  // from rpcCalls; serverLimit mimics the server's row limit and
+  // errorFrom fails every page that starts at or after that row.
+  rpcOptions: [] as unknown[],
+  rpcChains: [] as Call[][],
+  serverLimit: null as number | null,
+  errorFrom: null as number | null,
 }));
+
+interface Page {
+  data: unknown;
+  error: { message: string } | null;
+  count: number | null;
+}
+
+function respond(value: unknown, from: number, counted: boolean): Page {
+  if (state.errorFrom !== null && from >= state.errorFrom) {
+    return { data: null, error: { message: "page failed" }, count: null };
+  }
+  const rows = Array.isArray(value) ? value : null;
+  return {
+    data: rows && state.serverLimit ? rows.slice(from, from + state.serverLimit) : value,
+    error: null,
+    count: rows && counted ? rows.length : null,
+  };
+}
 
 vi.mock("@/lib/supabase", () => ({
   supabase: {
     auth: {
       getUser: async () => ({ data: { user: { id: "user-1" } } }),
     },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn((fn: string, args: Record<string, unknown>, options?: { count?: string }) => {
       state.rpcCalls.push({ fn, args });
-      return {
-        data:
-          state.rpcValue ?? {
-            total_receivable: 500,
-            total_credit: 0,
-            open_accounts: 1,
-            today_count: 1,
-            today_net: 500,
-            customer_count: 1,
-            top_debtors: [],
-          },
-        error: null,
+      state.rpcOptions.push(options);
+      const calls: Call[] = [];
+      state.rpcChains.push(calls);
+      let offset = 0;
+      const chain = {
+        order: (...args: unknown[]) => {
+          calls.push({ method: "order", args });
+          return chain;
+        },
+        range: (from: number, to: number) => {
+          calls.push({ method: "range", args: [from, to] });
+          offset = from;
+          return chain;
+        },
+        then: (onFulfilled?: (value: Page) => unknown, onRejected?: (reason: unknown) => unknown) => {
+          const value =
+            state.rpcValue ?? {
+              total_receivable: 500,
+              total_credit: 0,
+              open_accounts: 1,
+              today_count: 1,
+              today_net: 500,
+              customer_count: 1,
+              top_debtors: [],
+            };
+          return Promise.resolve(respond(value, offset, options?.count === "exact")).then(onFulfilled, onRejected);
+        },
       };
+      return chain;
     }),
     from: vi.fn((table: string) => {
       const calls: Call[] = [];
@@ -69,9 +110,13 @@ vi.mock("@/lib/supabase", () => ({
       // lookup can be asserted.
       calls.push({ method: "from", args: [table] });
       state.chains.push(calls);
+      let offset = 0;
+      // Like PostgREST: a total only for a query that asked for one.
+      let counted = false;
       const chain = {
         select: (...args: unknown[]) => {
           calls.push({ method: "select", args });
+          counted = (args[1] as { count?: string } | undefined)?.count === "exact";
           return chain;
         },
         eq: (...args: unknown[]) => {
@@ -117,6 +162,7 @@ vi.mock("@/lib/supabase", () => ({
         },
         range: (...args: unknown[]) => {
           calls.push({ method: "range", args });
+          offset = args[0] as number;
           return chain;
         },
         // S-37 chain method: the activity feed's "last 10" cap.
@@ -143,16 +189,13 @@ vi.mock("@/lib/supabase", () => ({
         // Awaitable chain: `await from(...).select(...)` resolves like a
         // PostgREST builder (used by the balance-view reads and the S-33
         // two-step ledger read).
-        then: (
-          onFulfilled?: (value: { data: unknown; error: null }) => unknown,
-        ) =>
-          Promise.resolve({
-            data:
-              state.resolveQueue.length > 0
-                ? state.resolveQueue.shift()
-                : state.resolveValue,
-            error: null,
-          }).then(onFulfilled),
+        then: (onFulfilled?: (value: Page) => unknown, onRejected?: (reason: unknown) => unknown) => {
+          const value =
+            state.resolveQueue.length > 0
+              ? state.resolveQueue.shift()
+              : state.resolveValue;
+          return Promise.resolve(respond(value, offset, counted)).then(onFulfilled, onRejected);
+        },
       };
       return chain;
     }),
@@ -166,15 +209,21 @@ describe("business scoping (required — S-20)", () => {
     state.resolveValue = null;
     state.resolveQueue.length = 0;
     state.rpcValue = null;
+    state.rpcOptions.length = 0;
+    state.rpcChains.length = 0;
+    state.serverLimit = null;
+    state.errorFrom = null;
   });
 
   it("scopes listCustomers by businessId", async () => {
+    state.resolveValue = [];
     await listCustomers("b1");
     const calls = state.chains[0]!;
     expect(calls).toContainEqual({ method: "eq", args: ["business_id", "b1"] });
   });
 
   it("always filters by business_id — omitting businessId is a TypeScript error", async () => {
+    state.resolveValue = [];
     // @ts-expect-error S-20: businessId is required; this directive fails
     // typecheck if the parameter ever becomes optional again.
     await listCustomers();
@@ -363,7 +412,7 @@ describe("business scoping (required — S-20)", () => {
       },
       type: "charge",
       customerId: "c9",
-      search: "asha",
+      search: "a,b",
       includeVoided: false,
       page: 2,
       pageSize: 25,
@@ -379,11 +428,14 @@ describe("business scoping (required — S-20)", () => {
     // "Archived customers": their money leaves this page entirely).
     expect(calls).toContainEqual({
       method: "select",
-      args: ["*, customer:customers!inner(id, name, phone)", { count: "exact" }],
+      args: [
+        "*, customer:customers!inner(id, name, phone), match:customers()",
+        { count: "exact" },
+      ],
     });
     expect(calls).toContainEqual({
       method: "is",
-      args: ["customers.archived_at", null],
+      args: ["customer.archived_at", null],
     });
     // Voided rows stay out unless explicitly included.
     expect(calls).toContainEqual({ method: "neq", args: ["status", "voided"] });
@@ -398,14 +450,18 @@ describe("business scoping (required — S-20)", () => {
       method: "lt",
       args: ["occurred_at", "2026-11-01T00:00:00.000Z"],
     });
-    // One OR across the customer columns and the note, filtered through
-    // the !inner join.
-    expect(calls.find((c) => c.method === "or")).toEqual({
-      method: "or",
-      args: [
-        "customers.name.ilike.%asha%,customers.phone.ilike.%asha%,note.ilike.%asha%",
-      ],
-    });
+    // The empty `match` embed carries the name/phone test, so one OR can
+    // span it and the entry's note.
+    expect(calls.filter((c) => c.method === "or")).toEqual([
+      {
+        method: "or",
+        args: [
+          'name.ilike."%a,b%",phone.ilike."%a,b%"',
+          { referencedTable: "match" },
+        ],
+      },
+      { method: "or", args: ['match.not.is.null,note.ilike."%a,b%"'] },
+    ]);
     // Paged server-side: page 2 of 25 → rows 25..49.
     expect(calls).toContainEqual({ method: "range", args: [25, 49] });
 
@@ -421,6 +477,29 @@ describe("business scoping (required — S-20)", () => {
       updated_by_name: null,
     });
     expect(result.rows[0]!.customer.name).toBe("Asha Verma");
+  });
+
+  it("queryTransactions drops the archived-customer filter only when includeArchived is set (R3)", async () => {
+    const archivedFilter = {
+      method: "is",
+      args: ["customer.archived_at", null],
+    };
+
+    await queryTransactions("b1", { page: 1, pageSize: 25 });
+    expect(state.chains[0]).toContainEqual(archivedFilter);
+    // Without a search: the plain select and no OR at all.
+    expect(state.chains[0]).toContainEqual({
+      method: "select",
+      args: ["*, customer:customers!inner(id, name, phone)", { count: "exact" }],
+    });
+    expect(state.chains[0]!.some((c) => c.method === "or")).toBe(false);
+
+    await queryTransactions("b1", {
+      includeArchived: true,
+      page: 1,
+      pageSize: 25,
+    });
+    expect(state.chains[1]).not.toContainEqual(archivedFilter);
   });
 
   it("transaction_rollup carries the business scope, filter set and browser timezone (S-35)", async () => {
@@ -580,9 +659,79 @@ describe("business scoping (required — S-20)", () => {
 
     expect(balances).toEqual({ c1: 100, c2: -40 });
     const calls = state.chains[0]!;
-    expect(calls).toContainEqual({ method: "select", args: ["id, balance"] });
+    expect(calls).toContainEqual({ method: "select", args: ["id, balance", { count: "exact" }] });
     expect(calls).toContainEqual({ method: "eq", args: ["business_id", "b1"] });
     expect(state.rpcCalls).toEqual([]);
+  });
+
+  const FIVE = [1, 2, 3, 4, 5].map((n) => ({
+    id: `r${n}`,
+    balance: n,
+    updated_by: null,
+    period_start: `2026-10-0${6 - n}T00:00:00`,
+    entries: n,
+    total_charged: n,
+    total_paid: 0,
+    net: n,
+  }));
+  const asc = { ascending: true };
+  const desc = { ascending: false };
+
+  // [read, run it and name the rows it got back, its order calls, rpc?]
+  const PAGED_READS: Array<[string, () => Promise<unknown[]>, unknown[][], boolean]> = [
+    [
+      "getCustomerLedger",
+      async () => (await getCustomerLedger("c1", "b1")).map((row) => row.id),
+      [["occurred_at", desc], ["id", desc]],
+      true,
+    ],
+    [
+      "getAllCustomerBalances",
+      async () => Object.keys(await getAllCustomerBalances("b1")),
+      [["id", asc]],
+      false,
+    ],
+    [
+      "listCustomers",
+      async () => (await listCustomers("b1")).map((row) => row.id),
+      [["name", asc], ["id", asc]],
+      false,
+    ],
+    [
+      "transactionRollup",
+      async () => (await transactionRollup("b1", { granularity: "day" })).map((row) => `r${row.entries}`),
+      [["period_start", { ascending: false, nullsFirst: false }]],
+      true,
+    ],
+  ];
+
+  describe.each(PAGED_READS)("%s reads every page (R6)", (_name, read, orders, isRpc) => {
+    beforeEach(() => {
+      state.resolveValue = FIVE;
+      state.rpcValue = FIVE;
+      state.serverLimit = 2;
+    });
+
+    it("returns all rows once, in order, asking for an exact count", async () => {
+      expect(await read()).toEqual(["r1", "r2", "r3", "r4", "r5"]);
+
+      const chains = isRpc ? state.rpcChains : state.chains;
+      expect(chains).toHaveLength(3);
+      for (const [page, calls] of chains.entries()) {
+        expect(calls.filter((c) => c.method === "order").map((c) => c.args)).toEqual(orders);
+        expect(calls).toContainEqual({ method: "range", args: [page * 2, page * 2 + 999] });
+        if (isRpc) {
+          expect(state.rpcOptions[page]).toEqual({ count: "exact" });
+        } else {
+          expect(calls.find((c) => c.method === "select")!.args[1]).toEqual({ count: "exact" });
+        }
+      }
+    });
+
+    it("rejects the whole read when page 2 fails", async () => {
+      state.errorFrom = 2;
+      await expect(read()).rejects.toThrow();
+    });
   });
 
   it("reads getImportCustomers from the scoped customers table (S-38)", async () => {
@@ -595,6 +744,16 @@ describe("business scoping (required — S-20)", () => {
     // Deleted rows are gone for good; archived rows stay IN the read so
     // the preview can report their matches as errors.
     expect(calls).toContainEqual({ method: "is", args: ["deleted_at", null] });
+    // Oldest first with a unique tiebreak (R7), read page by page (R6).
+    expect(calls.filter((c) => c.method === "order")).toEqual([
+      { method: "order", args: ["created_at", { ascending: true }] },
+      { method: "order", args: ["id", { ascending: true }] },
+    ]);
+    expect(calls).toContainEqual({ method: "range", args: [0, 999] });
+    expect(calls).toContainEqual({
+      method: "select",
+      args: ["id, name, phone, archived_at", { count: "exact" }],
+    });
     expect(state.rpcCalls).toEqual([]);
   });
 

@@ -12,11 +12,11 @@ import { BusinessBootSkeleton } from "@/features/business/components/BusinessBoo
  */
 export function LandingResolver() {
   const { status, business } = useActiveBusiness();
-  const { data: memberships, isPending } = useMemberships();
+  const { data: memberships } = useMemberships();
 
   // No flicker: while the decision is being made, only the skeleton
   // shows — no intermediate page renders.
-  if (status === "loading" || isPending) {
+  if (status === "loading" || !memberships) {
     return <BusinessBootSkeleton />;
   }
 
@@ -24,8 +24,8 @@ export function LandingResolver() {
     return <Navigate to={paths.business(business.id)} replace />;
   }
 
-  const memberElsewhere = (memberships?.businesses.length ?? 0) > 0;
-  const invited = (memberships?.invitations.length ?? 0) > 0;
+  const memberElsewhere = memberships.businesses.length > 0;
+  const invited = memberships.invitations.length > 0;
   if (memberElsewhere || invited) {
     return <Navigate to={paths.businesses} replace />;
   }

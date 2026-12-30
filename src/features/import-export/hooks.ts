@@ -18,10 +18,21 @@ export function useImportCustomers(businessId: string) {
   });
 }
 
-export function useImportHistory(businessId: string) {
+/** Marks the cached customer and transaction figures out of date. */
+export function useRefreshImportedLists(businessId: string) {
   const queryClient = useQueryClient();
+  return useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: customerKeys.all(businessId) });
+    queryClient.invalidateQueries({ queryKey: transactionKeys.all(businessId) });
+  }, [queryClient, businessId]);
+}
+
+export function useImportHistory(businessId: string) {
+  const refreshLists = useRefreshImportedLists(businessId);
   const { assertCan } = usePermissions();
   return useMutation({
+    // Offline must fail now (R8); paused, it would send itself on reconnect.
+    networkMode: "always",
     mutationFn: (plan: ImportPlan) => {
       // S-21: a known viewer fails here, before the network.
       assertCan("importTransactions");
@@ -30,10 +41,7 @@ export function useImportHistory(businessId: string) {
     onSuccess: () => {
       // New customers and transactions exist now — refresh the lists,
       // the balance strips, the dashboard figures and the ledger.
-      queryClient.invalidateQueries({ queryKey: customerKeys.all(businessId) });
-      queryClient.invalidateQueries({
-        queryKey: transactionKeys.all(businessId),
-      });
+      refreshLists();
     },
   });
 }

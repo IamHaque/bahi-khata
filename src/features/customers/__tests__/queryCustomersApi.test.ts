@@ -140,6 +140,21 @@ describe("queryCustomers (S-53: last activity from the balance view)", () => {
     expect(items[0]?.last_activity).toBeNull();
   });
 
+  it("sends the search as typed, quoted for the OR filter (R5)", async () => {
+    state.resolveQueue = [[], null];
+    await queryCustomers("b1", { search: "Rahim (Dhaka)" });
+    expect(state.chains[0]!.find((c) => c.method === "or")!.args).toEqual([
+      'name.ilike."%Rahim (Dhaka)%",phone.ilike."%Rahim (Dhaka)%"',
+    ]);
+  });
+
+  it("breaks sort ties by id so paging is stable (R6)", async () => {
+    state.resolveQueue = [[], null];
+    await queryCustomers("b1");
+    const orders = state.chains[0]!.filter((c) => c.method === "order");
+    expect(orders[orders.length - 1]!.args).toEqual(["id", { ascending: true }]);
+  });
+
   it("keeps the business scope, the deleted guard and the exact count", async () => {
     state.resolveQueue = [[], null];
     await queryCustomers("b1");

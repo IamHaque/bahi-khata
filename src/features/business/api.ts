@@ -210,11 +210,15 @@ export async function getBusinessImpact(
   return guard(async () => {
     const countOf = async (
       table: "customers" | "transactions" | "business_members" | "business_invitations",
+      column = "id",
+      status?: "pending",
     ) => {
-      const { count, error } = await supabase
+      let query = supabase
         .from(table)
-        .select("id", { count: "exact", head: true })
+        .select(column, { count: "exact", head: true })
         .eq("business_id", businessId);
+      if (status) query = query.eq("status", status);
+      const { count, error } = await query;
       if (error) throw error;
       return count ?? 0;
     };
@@ -223,8 +227,9 @@ export async function getBusinessImpact(
       await Promise.all([
         countOf("customers"),
         countOf("transactions"),
-        countOf("business_members"),
-        countOf("business_invitations"),
+        // business_members has no id column.
+        countOf("business_members", "user_id"),
+        countOf("business_invitations", "id", "pending"),
       ]);
 
     return { customerCount, transactionCount, memberCount, invitationCount };

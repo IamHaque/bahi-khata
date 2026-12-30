@@ -574,3 +574,73 @@ describe("S-33 edit transaction", () => {
     await expectNoSeriousViolations(dialog);
   });
 });
+
+describe("R9 entry time", () => {
+  /** 10:15:42.123456 local, three days ago, as the database writes it. */
+  function storedText(): string {
+    const [y, m, d] = isoDay(-3).split("-").map(Number);
+    return new Date(y!, m! - 1, d, 10, 15, 42, 123)
+      .toISOString()
+      .replace("Z", "456+00:00");
+  }
+
+  async function saveAfter(change: (dialog: HTMLElement) => void | Promise<void>) {
+    const stored = storedText();
+    server.transactions[0]!.occurred_at = stored;
+    await openLedger();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit payment of ₹500.00" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await change(dialog);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /Save changes/ }),
+    );
+    await waitFor(() =>
+      expect(transactionsApi.updateTransaction).toHaveBeenCalledTimes(1),
+    );
+    const input = transactionsApi.updateTransaction.mock.calls[0]![1] as {
+      occurred_at: string;
+    };
+    return { stored, sent: input.occurred_at };
+  }
+
+  const setField = (dialog: HTMLElement, label: string, value: string) => {
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+  };
+
+  beforeEach(() => {
+    transactionsApi.updateTransaction.mockClear();
+  });
+
+  it.each([
+    ["note", (dialog: HTMLElement) => setField(dialog, "Note", "corrected")],
+    ["amount", (dialog: HTMLElement) => setField(dialog, "Amount", "450")],
+    [
+      "type",
+      (dialog: HTMLElement) =>
+        userEvent.click(within(dialog).getByRole("radio", { name: "Charged" })),
+    ],
+  ])("editing only the %s sends the stored text exactly", async (_field, change) => {
+    const { stored, sent } = await saveAfter(change);
+    expect(sent).toBe(stored);
+  });
+
+  it("a changed time sends the new local time", async () => {
+    const { sent } = await saveAfter((dialog) => setField(dialog, "Time", "11:00"));
+    expect(sent).toBe(new Date(`${isoDay(-3)}T11:00`).toISOString());
+  });
+
+  it("a changed date sends the new date", async () => {
+    const { sent } = await saveAfter((dialog) => setField(dialog, "Date", isoDay(-4)));
+    expect(sent).toBe(new Date(`${isoDay(-4)}T10:15`).toISOString());
+  });
+
+  it("a time changed and put back sends the stored text", async () => {
+    const { stored, sent } = await saveAfter((dialog) => {
+      setField(dialog, "Time", "11:00");
+      setField(dialog, "Time", "10:15");
+    });
+    expect(sent).toBe(stored);
+  });
+});

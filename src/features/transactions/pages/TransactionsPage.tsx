@@ -572,8 +572,7 @@ export function TransactionsPage() {
             amount: deleteTx.amount,
             occurred_at: deleteTx.occurred_at,
             customer_name: deleteTx.customer.name,
-            balance_before: null,
-            balance_after: null,
+            status: deleteTx.status,
           }
         }
         onVoidInstead={(id) => {

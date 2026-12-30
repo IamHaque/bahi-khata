@@ -98,7 +98,14 @@ export function useCustomerBalance(customerId: string, businessId: string) {
   return useQuery({
     queryKey: customerKeys.balance(customerId, businessId),
     queryFn: () => getCustomerBalance(customerId, businessId),
+    enabled: Boolean(customerId),
   });
+}
+
+/** The balance only when it is current: cached data that is being
+ *  refetched, paused offline or failed to refresh counts as unknown. */
+export function settledBalance(query: ReturnType<typeof useCustomerBalance>): number | null {
+  return query.isSuccess && query.fetchStatus === "idle" ? query.data : null;
 }
 
 export function useAllCustomerBalances(businessId: string) {

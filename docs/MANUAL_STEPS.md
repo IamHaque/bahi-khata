@@ -5,10 +5,11 @@ file is the ordered, copy-paste procedure for everything that needs a human
 with dashboard or CLI access. Each entry names the exact files, the order,
 and how to verify success.
 
-**Current state (v3.2.1, `master`):** the database
+**Current state:** v3.2.1 is live. v3.2.2 is a client-only release that is
+**not rolled out yet** (see "v3.2.2 client rollout" at the end). The database
 schema is the **seven-file v3.2 chain** described in section 0 below
 (consolidated baseline + two v3/v3.1 migrations + four v3.2 migrations).
-v3.2.1 is client-only; the database chain did not change.
+v3.2.1 and v3.2.2 are client-only; the database chain did not change.
 The pre-v3 chain (v1 baselines + `0001`-`0010`) is **archived** in
 `supabase/migrations_archive/` - those files were consolidated into
 `20261017000000_bahikhata_consolidated_schema.sql` and must not be
@@ -73,19 +74,15 @@ Postgres only.
 
 The Supabase project the v1 app used still has the v1 schema (the two
 baseline migrations were exported from it — never apply those two files
-again) and v1 data. Decision: **start from scratch — wipe business data,
-keep Google accounts, migrate the schema forward.** The app is not live
+again) and v1 data. Decision: **start from scratch — clear business data,
+keep Google accounts, migrate the schema forward.** (The script that
+cleared the data, and its step here, were removed in v3.2.2.) The app is not live
 anywhere, so no cutover coordination is needed. This is the whole
 procedure, in order; each step names what success looks like.
 
 1. **Backup** — Dashboard → Database → Backups (or `pg_dump`).
    *Success:* a backup entry dated today.
-2. **Wipe business data** — SQL Editor: paste and run
-   `supabase/manual/fresh_start_wipe.sql`.
-   *Success:* notices show `transactions=0, customers=0` and
-   `auth.users` unchanged (accounts kept on purpose; the script raises
-   an exception if either is wrong). Safe to re-run.
-3. **Apply the v2 migrations in this exact order** — SQL Editor, one
+2. **Apply the v2 migrations in this exact order** — SQL Editor, one
    file per run:
    1. `0001_multi_business_schema.sql`
    2. `0002_membership_rls.sql`
@@ -102,11 +99,11 @@ procedure, in order; each step names what success looks like.
    13. `0010_respond_invitation_status_cast.sql` (bugfix found during this sync — see PROGRESS DEV-22)
 
    *Success per file:* the run finishes without an error (`DO` blocks
-   may raise `NOTICE`s — that is normal). With the wipe done first,
+   may raise `NOTICE`s — that is normal). With no business data left,
    `0003`'s abort-on-NULL guard finds nothing to abort on.
    **If any file errors: stop, do not continue — bring the exact error
    message back to the agent.**
-4. **Verify the contract migration** (the S-20 step-4 checks):
+3. **Verify the contract migration** (the S-20 step-4 checks):
    - `\d customers` and `\d transactions` show `business_id` as
      `NOT NULL`;
    - `select policyname from pg_policies where tablename in
@@ -116,17 +113,17 @@ procedure, in order; each step names what success looks like.
    - `select proname from pg_proc where proname in
      ('get_customer_balance','get_all_customer_balances');` returns 0
      rows.
-5. **Run the SQL test suite** — `supabase/tests/README.md` Option A
+4. **Run the SQL test suite** — `supabase/tests/README.md` Option A
    (paste each file into the SQL Editor) or Option B (`psql -f`).
    All 11 files must finish without an exception. *This is the first
    real execution of the suite* — any failure is a genuine find;
    bring the failure text back to the agent.
-6. **Auth configuration** — Dashboard → Authentication → URL
+5. **Auth configuration** — Dashboard → Authentication → URL
    Configuration: Site URL `http://localhost:5173/`, Redirect URLs
    `http://localhost:5173/*` (add the production origin when there is
    one). Providers → Google: still enabled; same project, so the
    Google Cloud Console callback URI needs **no** change.
-7. **App smoke** — `.env` already points at this project (URL +
+6. **App smoke** — `.env` already points at this project (URL +
    publishable key unchanged): restart `npm run dev`, sign in with
    Google (the first real OAuth flow — the sign-up trigger fills
    `profiles`), finish onboarding, add a customer and a charge. Then
@@ -134,7 +131,7 @@ procedure, in order; each step names what success looks like.
    Editor, invite as Viewer, leave one invitation pending) —
    evidence expectations in `docs/PROGRESS.md` → S-43.
 
-After step 7 the project is fully synced with the v2 code and the
+After step 6 the project is fully synced with the v2 code and the
 `docs/RELEASE-NOTES-v2.md` pre-deploy checklist is satisfied except
 for the production-origin OAuth entries (add when deploying).
 
@@ -816,7 +813,7 @@ Prerequisites: migrations 0001-0006b applied.
      resulting balance = current balance + the file's effect,
      New/Existing), the error table with row numbers and reasons
      (including "Customer is archived. Restore them first."), and the
-     only forward button is **Import N valid transactions**. The
+     only forward button is **Import N transactions**. The
      over-limit rejections: a file over 5 MB or 10,001 rows is refused
      before any preview.
    - Import → Done: counts come from the database ("Imported N
@@ -825,10 +822,15 @@ Prerequisites: migrations 0001-0006b applied.
      transactions appear on the Customers and Transactions pages with
      their historical dates (a void test on one imported row is
      sensible).
-   - Failure drill: pull the network mid-import → "… nothing was
-     imported; the whole file was rolled back" + **Try again**; verify
-     the new customers from that attempt are NOT in the Customers
-     page.
+   - Failure drill, database error (the database answered and
+     refused): the page says nothing was imported and offers **Try
+     again**; verify the new customers from that attempt are NOT in
+     the Customers page.
+   - Failure drill, lost connection (pull the network mid-import): the
+     page says it is not known whether the import was saved and offers
+     **Check again**, not **Try again**. Restore the network and click
+     it: the review opens again, and any rows that were saved are under
+     **Already recorded**.
 4. As Editor: the same Import link, page and flow. As Viewer: the
    Import link is absent from the sidebar, and opening the URL shows
    only "Import needs Editor or Owner access" — no upload UI anywhere.
@@ -1429,3 +1431,48 @@ confirmed **per owner statement**.
 
 To roll back, redeploy the v3.2 client. There is nothing to undo in the database.
 The completed v3.2.1 human checklist is recorded in PROGRESS.md.
+
+## v3.2.2 client rollout
+
+**Not rolled out yet.** There are **no database changes** in v3.2.2: run no
+SQL, and leave the seven applied migrations as they are. What changes for
+users is in [RELEASE-NOTES-v3.2.2.md](RELEASE-NOTES-v3.2.2.md).
+
+### Checks before release
+
+Never use the production project for these. Preview deployments may point at
+production, so do not use them either.
+
+1. `npm run verify`
+2. `npm run audit:tokens`, `npm run audit:contrast`, `npm run audit:bundle`
+   and `npm audit --omit=dev --audit-level=high`
+3. `bash scripts/check-sql-guard.sh`, then `npm run test:sql` against an
+   empty scratch database (see `supabase/tests/README.md`)
+4. The manual checks in a browser, against a local Supabase with test data:
+   - statement closing balance, and the balance shown before a delete
+   - backup contents, and the Settings text about what it leaves out
+   - search by name, phone and note, and totals with more than 1,000 customers
+   - import: dates, the same file twice, changed, voided and missing rows, a
+     different phone, 10,000 rows, a narrow screen and a lost connection
+   - entry order after editing a note
+   - the errors and "Try again" when businesses or the delete counts cannot
+     be loaded
+   - `scripts/run-sql-tests.sh` refuses a Supabase address
+5. Fill in the verification section of the release notes with what was run
+
+### Verify after release
+
+These only read data. Do not import a test file or delete anything in a real
+business.
+
+1. A statement's closing balance equals the customer's current balance, with
+   no period chosen.
+2. On a customer's ledger, choose Delete on an entry, read the prompt, then
+   **cancel**. Its first balance is the one shown at the top of the page.
+3. On Transactions, search for part of a customer's name.
+4. In Settings, download a backup: two files, with any archived customers
+   and voided entries in them. The note about what is left out is shown.
+
+### Rollback
+
+Redeploy the v3.2.1 client. There is nothing to undo in the database.

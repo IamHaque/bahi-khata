@@ -54,9 +54,10 @@ See `docs/SECURITY.md`.
    re-runnable but frozen; do not edit applied migrations or replay the archived
    pre-v3 chain. See the **v3 database rollout** and **v3.2 database rollout**
    sections of [MANUAL_STEPS.md](docs/MANUAL_STEPS.md) for backup, ordered rollout,
-   verification and rollback. v3.2.1 has no database changes.
+   verification and rollback. v3.2.1 and v3.2.2 have no database changes.
 3. Run the SQL tests: `DATABASE_URL=postgresql://…/scratch npm run test:sql`
-   (scratch Postgres only — see `supabase/tests/README.md`).
+   The database must be an empty scratch Postgres; the script applies the
+   migrations itself and refuses real projects (see `supabase/tests/README.md`).
 
 ## Google OAuth setup
 
@@ -87,7 +88,7 @@ See `docs/SECURITY.md`.
 | `npm run audit:contrast` | WCAG AA contrast audit of every semantic token pair, both themes (S-40) |
 | `npm run audit:tokens` | Design-token sync check (`design/` ↔ `src/index.css`) |
 | `npm run audit:bundle` | Bundle-size budget guard over the built chunks |
-| `npm run test:sql` | Runs every migration + the 24-section SQL suite against a scratch Postgres (`DATABASE_URL` required — **never** a real Supabase project) |
+| `npm run test:sql` | Runs every migration + the 24-section SQL suite against an empty scratch Postgres (`DATABASE_URL` required; real Supabase projects are refused) |
 | `node scripts/responsive-audit.cjs` | Headless-Chrome audit: routes and states at 360/390/768/1024/1440 px, both themes, needs the dev server running (S-41) |
 
 ## Running the tests
@@ -147,6 +148,7 @@ business is the `/b/:businessId` in the URL.
 - `docs/UI-CONTRACT.md` — the visual/interaction rules every screen follows
 - `docs/SECURITY.md` — threats, controls, how to re-run the proofs
 - `docs/RLS.md` — the row-level-security picture per table and role
+- `docs/RELEASE-NOTES-v3.2.2.md` — bug fixes (not released yet), known limits and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.1.md` — patch fixes, verification and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.md` — what changed for users in v3.2 + rollout and rollback guide
 - `docs/RELEASE-NOTES-v3.md` — what changed for users in v3.1 + pre-deploy checklist

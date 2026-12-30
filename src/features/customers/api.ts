@@ -1,5 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
+import { ilikeContains } from "@/lib/search";
+import { readAllPages } from "@/lib/readAllPages";
 import type { Customer } from "@/types";
 
 export type CustomerInput = Pick<Customer, "name"> &
@@ -26,17 +28,18 @@ async function guard<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function listCustomers(businessId: string): Promise<Customer[]> {
   return guard(async () => {
-    const { data, error } = await supabase
-      .from("customers")
-      .select("*")
-      .eq("business_id", businessId)
-      // S-30: every picker and the dashboard's customer feed read this —
-      // archived customers step out of them; restore brings them back.
-      .is("archived_at", null)
-      .order("name", { ascending: true });
-
-    if (error) throw error;
-    return data as Customer[];
+    return readAllPages<Customer>((from, to) =>
+      supabase
+        .from("customers")
+        .select("*", { count: "exact" })
+        .eq("business_id", businessId)
+        // S-30: every picker and the dashboard's customer feed read this —
+        // archived customers step out of them; restore brings them back.
+        .is("archived_at", null)
+        .order("name", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
   });
 }
 
@@ -83,18 +86,6 @@ export interface CustomerListResult {
   allTotal: number;
 }
 
-/**
- * Make a search term safe for PostgREST: LIKE wildcards are escaped so
- * the term matches literally, and the characters that would break the
- * `or=(...)` filter syntax are blanked out (a phone typed as "(0171)"
- * still matches, just without the parentheses).
- */
-function escapeSearch(raw: string): string {
-  return raw
-    .replace(/[\\%_]/g, (ch) => `\\${ch}`)
-    .replace(/[,()"]/g, " ");
-}
-
 interface CustomerListQueryRow extends Customer {
   customer_balances: {
     balance: number;
@@ -133,8 +124,8 @@ export async function queryCustomers(
       .is("deleted_at", null);
 
     if (search) {
-      const pattern = escapeSearch(search);
-      query = query.or(`name.ilike.%${pattern}%,phone.ilike.%${pattern}%`);
+      const pattern = ilikeContains(search);
+      query = query.or(`name.ilike.${pattern},phone.ilike.${pattern}`);
     }
     if (status === "archived") {
       // S-30: the Archived filter is the one view that shows archived
@@ -163,6 +154,8 @@ export async function queryCustomers(
           : "name";
     query = query
       .order(sortColumn, { ascending: dir === "asc" })
+      // A unique tiebreak keeps paging stable across requests (R6).
+      .order("id", { ascending: true })
       .range((page - 1) * pageSize, page * pageSize - 1);
 
     // The unfiltered customer count feeds the summary strip even while a

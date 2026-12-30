@@ -1,32 +1,40 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Check, Upload } from "lucide-react";
 import { EmptyState } from "@/components/app/EmptyState";
-import { LeaderRow } from "@/components/app/LeaderRow";
 import { PageHeader } from "@/components/app/PageHeader";
-import { StatusBadge } from "@/components/app/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/features/business/hooks";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { getAllCustomerBalances } from "@/features/transactions/api";
-import { formatMoney } from "@/lib/format";
+import { toAppError } from "@/lib/AppError";
 import { paths } from "@/lib/paths";
 import { cn } from "@/lib/utils";
+import { parseAndValidateCsv } from "@/lib/csv-import";
+import { ImportOutcome, type Outcome } from "../components/ImportOutcome";
+import { ImportReviewStep } from "../components/ImportReviewStep";
 import {
-  groupByCustomer,
-  parseAndValidateCsv,
-  type CsvRow,
-  type ValidationError,
-} from "@/lib/csv-import";
-import { useImportCustomers, useImportHistory } from "../hooks";
-import type { ImportCustomer } from "../api";
+  useImportCustomers,
+  useImportHistory,
+  useRefreshImportedLists,
+} from "../hooks";
+import { getRecordedEntries } from "../api";
+import {
+  buildReview,
+  fileRange,
+  selectRows,
+  type Choice,
+  type Choices,
+  type ImportReview,
+} from "../reviewImport";
 
 // S-38 — the CSV import, rebuilt on the business model: a four-step
 // flow (Upload → Review → Import → Done) where the WHOLE file is
-// validated before anything is written, the preview shows a
-// per-customer summary and every invalid row with its number and
-// reason, a partial import is an explicit choice, and the commit is
-// ONE atomic RPC (migration 0008) — a failure imports nothing at all.
+// validated and compared with the ledger before anything is written,
+// the review shows what will be added, skipped or changed (R7), a
+// partial import is an explicit choice, and the commit is
+// ONE atomic RPC (migration 0008) — it imports everything or nothing,
+// though a lost reply leaves unknown which (R8).
 //
 // All v1 import rules stay in force through the shared v1 parser
 // (lib/csv-import.ts): whole-file validation, de-duplication by name
@@ -50,47 +58,50 @@ const STEP_ORDER: Record<Step, number> = {
   done: 3,
 };
 
-interface CustomerPreview {
-  name: string;
-  phone: string;
-  transactions: number;
-  /** Current balance (existing) plus this file's charges-minus-payments. */
-  resultingBalance: number;
-  existing: boolean;
-}
-
-interface Validation {
-  validRows: CsvRow[];
-  invalidRows: ValidationError[];
-  customers: CustomerPreview[];
-  newCustomers: Array<{ name: string; phone: string }>;
-}
-
-/** The same key the parser groups on and the RPC matches with. */
-function matchKey(name: string, phone: string): string {
-  return phone ? `${name.toLowerCase()}|${phone}` : name.toLowerCase();
-}
+type ParsedFile = ReturnType<typeof parseAndValidateCsv>;
 
 export function ImportPage() {
   const businessId = useScopedBusinessId() ?? "";
   const { can } = usePermissions();
   const customersQuery = useImportCustomers(businessId);
   const importMutation = useImportHistory(businessId);
+  const refreshLists = useRefreshImportedLists(businessId);
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<Step>("upload");
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [validation, setValidation] = useState<Validation | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [loaded, setLoaded] = useState<{
+    parsed: ParsedFile;
+    review: ImportReview;
+    balances: Record<string, number>;
+  } | null>(null);
+  const [choices, setChoices] = useState<Choices>(new Map());
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [checkedAgain, setCheckedAgain] = useState(false);
+
+  const selection = useMemo(
+    () => loaded && selectRows(loaded.review, choices, loaded.balances),
+    [loaded, choices],
+  );
+
+  function choose(rowNumbers: number[], choice: Choice) {
+    setChoices((current) => {
+      const next = new Map(current);
+      for (const rowNumber of rowNumbers) next.set(rowNumber, choice);
+      return next;
+    });
+  }
 
   function reset() {
     setStep("upload");
     setFileName(null);
     setFileError(null);
-    setValidation(null);
-    setImportError(null);
+    setLoaded(null);
+    setChoices(new Map());
+    setOutcome(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -106,9 +117,22 @@ export function ImportPage() {
     URL.revokeObjectURL(url);
   }
 
+  /** Reads the ledger fresh and compares the file with it. */
+  async function compareWithLedger(
+    parsed: ParsedFile,
+  ): Promise<{ review: ImportReview; balances: Record<string, number> }> {
+    const range = fileRange(parsed.validRows);
+    const [customers, balances, entries] = await Promise.all([
+      customersQuery.refetch(),
+      getAllCustomerBalances(businessId),
+      range ? getRecordedEntries(businessId, range) : [],
+    ]);
+    if (customers.error) throw customers.error;
+    return { review: buildReview(parsed, customers.data ?? [], entries), balances };
+  }
+
   async function handleFile(file: File) {
     setFileError(null);
-    setImportError(null);
 
     // Both limits are checked BEFORE the row parsing, as the PRD pins.
     if (file.size > MAX_FILE_BYTES) {
@@ -130,98 +154,33 @@ export function ImportPage() {
 
     const parsed = parseAndValidateCsv(content);
 
-    // The preview matches against the business's CURRENT customers and
-    // balances — read both fresh, or refuse the preview entirely (an
-    // unseen customer list would silently duplicate everyone).
-    let existing: ImportCustomer[];
-    let balances: Record<string, number>;
+    // An unread ledger would silently record everything twice: compare
+    // with it fresh, or refuse the review entirely.
+    setChecking(true);
     try {
-      const [customersData, balancesData] = await Promise.all([
-        customersQuery.refetch(),
-        getAllCustomerBalances(businessId),
-      ]);
-      if (customersData.error) throw customersData.error;
-      existing = customersData.data ?? [];
-      balances = balancesData;
+      setLoaded({ parsed, ...(await compareWithLedger(parsed)) });
     } catch {
       setFileError(
-        "Could not read this business's current customers. Check the connection and try the file again.",
+        "Could not read this business's current records. Check the connection and try the file again.",
       );
       return;
+    } finally {
+      setChecking(false);
     }
-
-    const activeByKey = new Map<string, ImportCustomer>();
-    const archivedKeys = new Set<string>();
-    for (const customer of existing) {
-      const key = matchKey(customer.name, customer.phone ?? "");
-      if (customer.archived_at) archivedKeys.add(key);
-      else if (!activeByKey.has(key)) activeByKey.set(key, customer);
-    }
-
-    // Matching stays inside this business (name + phone). A row whose
-    // person is ARCHIVED is an error with the PRD's exact reason.
-    const invalidRows: ValidationError[] = [...parsed.invalidRows];
-    const remaining: CsvRow[] = [];
-    for (const row of parsed.validRows) {
-      const key = matchKey(row.customer_name, row.customer_phone);
-      if (archivedKeys.has(key) && !activeByKey.has(key)) {
-        invalidRows.push({
-          rowNumber: row.rowNumber,
-          field: "customer_name",
-          message: "Customer is archived. Restore them first.",
-        });
-        continue;
-      }
-      remaining.push(row);
-    }
-
-    // De-duplication by name plus phone — the parser's grouping, then
-    // per-customer counts and resulting balances for the preview.
-    const groups = groupByCustomer(remaining);
-    const customers: CustomerPreview[] = groups.map((group) => {
-      const key = matchKey(group.customerName, group.customerPhone);
-      const match = activeByKey.get(key);
-      const delta = group.transactions.reduce(
-        (sum, row) => sum + (row.type === "charge" ? row.amount : -row.amount),
-        0,
-      );
-      return {
-        name: group.customerName,
-        phone: group.customerPhone,
-        transactions: group.transactions.length,
-        resultingBalance: match ? (balances[match.id] ?? 0) + delta : delta,
-        existing: Boolean(match),
-      };
-    });
-
-    setValidation({
-      validRows: remaining,
-      invalidRows,
-      customers,
-      newCustomers: groups
-        .filter(
-          (group) =>
-            !activeByKey.has(
-              matchKey(group.customerName, group.customerPhone),
-            ),
-        )
-        .map((group) => ({
-          name: group.customerName,
-          phone: group.customerPhone,
-        })),
-    });
+    setChoices(new Map());
+    setCheckedAgain(false);
     setFileName(file.name);
     setStep("review");
   }
 
   async function runImport() {
-    if (!validation || validation.validRows.length === 0) return;
-    setImportError(null);
+    if (!selection || selection.rows.length === 0 || selection.undecided > 0) return;
+    setOutcome(null);
     setStep("importing");
     try {
       await importMutation.mutateAsync({
-        customers: validation.newCustomers,
-        transactions: validation.validRows.map((row) => ({
+        customers: selection.newCustomers,
+        transactions: selection.rows.map((row) => ({
           customer_name: row.customer_name,
           customer_phone: row.customer_phone,
           type: row.type,
@@ -232,11 +191,36 @@ export function ImportPage() {
       });
       setStep("done");
     } catch (err) {
-      // The database rolled the WHOLE import back — nothing partial.
-      setImportError(
-        err instanceof Error ? err.message : "The import failed.",
+      // Only a reply from the database, or a refusal before sending,
+      // proves that nothing was saved.
+      const error = toAppError(err);
+      setOutcome(
+        error.answered || error.code === "forbidden"
+          ? { kind: "refused", message: error.message }
+          : { kind: "unknown", checking: false, failed: false },
       );
     }
+  }
+
+  // The old review is unreachable until this succeeds: importing from it
+  // could record the file twice.
+  async function checkAgain() {
+    if (!loaded) return;
+    setStep("importing");
+    setOutcome({ kind: "unknown", checking: true, failed: false });
+    refreshLists();
+    try {
+      const fresh = await compareWithLedger(loaded.parsed);
+      setLoaded({ parsed: loaded.parsed, ...fresh });
+    } catch {
+      setOutcome({ kind: "unknown", checking: false, failed: true });
+      return;
+    }
+    // The rows these belonged to may have moved to another group.
+    setChoices(new Map());
+    setCheckedAgain(true);
+    setOutcome(null);
+    setStep("review");
   }
 
   // S-21: the viewer's page is the message itself — readable, with no
@@ -327,11 +311,19 @@ export function ImportPage() {
             type="file"
             accept=".csv,text/csv"
             className="sr-only"
+            disabled={checking}
             onChange={(event) => {
               const file = event.target.files?.[0];
+              // Browsers send no event when the same file is chosen twice.
+              event.target.value = "";
               if (file) void handleFile(file);
             }}
           />
+          {checking && (
+            <p role="status" className="mt-4 text-sm text-muted-foreground">
+              Checking what is already recorded…
+            </p>
+          )}
           {fileError && (
             <p
               role="alert"
@@ -343,203 +335,42 @@ export function ImportPage() {
         </section>
       )}
 
-      {step === "review" && validation && (
-        <section className="space-y-4">
-          <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-            <p>
-              <span className="font-medium text-foreground">{fileName}</span>{" "}
-              — {validation.validRows.length} valid transactions across{" "}
-              {validation.customers.length} customers.
-              {validation.invalidRows.length > 0 && (
-                <>
-                  {" "}
-                  {validation.invalidRows.length} row(s) have errors and
-                  will be skipped.
-                </>
-              )}
-            </p>
-          </div>
-
-          {/* L-11: the three leader rows, above the summary table. */}
-          <div className="rounded-lg border border-border bg-card px-4 py-1">
-            <div role="list">
-              <LeaderRow
-                label="Valid transactions"
-                amount={validation.validRows.length}
-              />
-              <LeaderRow
-                label="Customers"
-                amount={validation.customers.length}
-              />
-              <LeaderRow
-                label="Problems"
-                amount={validation.invalidRows.length}
-              />
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-border bg-card p-4">
-            <h3 className="font-heading text-sm font-medium text-foreground">
-              Per-customer summary
-            </h3>
-            <table aria-label="Per-customer summary" className="mt-3 w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-muted-foreground">
-                  <th scope="col" className="py-2 font-medium">
-                    Customer
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Transactions
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Resulting balance
-                  </th>
-                  <th scope="col" className="py-2 font-medium">
-                    Status
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {validation.customers.map((customer) => (
-                  <tr
-                    key={matchKey(customer.name, customer.phone)}
-                    className="border-b border-border/50 last:border-0"
-                  >
-                    <td className="py-2">
-                      <span className="font-medium text-foreground">
-                        {customer.name}
-                      </span>
-                      {customer.phone && (
-                        <span className="ml-2 text-muted-foreground">
-                          {customer.phone}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 text-muted-foreground">
-                      {customer.transactions}
-                    </td>
-                    <td
-                      className={cn(
-                        "py-2 font-medium",
-                        customer.resultingBalance > 0
-                          ? "text-receivable"
-                          : customer.resultingBalance < 0
-                            ? "text-credit"
-                            : "text-muted-foreground",
-                      )}
-                    >
-                      {formatMoney(customer.resultingBalance)}
-                    </td>
-                    <td className="py-2">
-                      <StatusBadge
-                        label={customer.existing ? "Existing" : "New"}
-                        tone={customer.existing ? "muted" : "neutral"}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {validation.invalidRows.length > 0 && (
-            <div className="rounded-lg border border-destructive/40 bg-card p-4">
-              <h3 className="font-heading text-sm font-medium text-destructive">
-                Rows with errors ({validation.invalidRows.length})
-              </h3>
-              <table aria-label="Rows with errors" className="mt-3 w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-muted-foreground">
-                    <th scope="col" className="py-2 font-medium">
-                      Row
-                    </th>
-                    <th scope="col" className="py-2 font-medium">
-                      Field
-                    </th>
-                    <th scope="col" className="py-2 font-medium">
-                      Problem
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {validation.invalidRows.map((row) => (
-                    <tr
-                      key={`${row.rowNumber}-${row.field}-${row.message}`}
-                    >
-                      <td className="py-2 text-muted-foreground">
-                        {row.rowNumber}
-                      </td>
-                      <td className="py-2 text-muted-foreground">
-                        {row.field}
-                      </td>
-                      <td className="py-2">{row.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <p className="text-sm font-medium text-foreground">
-            Nothing is saved until you click Import. It is all-or-nothing.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-3">
-            {validation.validRows.length > 0 ? (
-              <>
-                <Button onClick={() => void runImport()}>
-                  Import {validation.validRows.length} valid transactions
-                </Button>
-                <Button variant="outline" onClick={reset}>
-                  Choose another file
-                </Button>
-              </>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Nothing to import — fix the rows above and upload the
-                  file again.
-                </p>
-                <Button variant="outline" onClick={reset}>
-                  Choose another file
-                </Button>
-              </>
-            )}
-          </div>
-        </section>
+      {step === "review" && loaded && selection && (
+        <ImportReviewStep
+          fileName={fileName ?? ""}
+          review={loaded.review}
+          selection={selection}
+          choices={choices}
+          onChoose={choose}
+          onImport={() => void runImport()}
+          onReset={reset}
+          checkedAgain={checkedAgain}
+          onCheckAgain={() => void checkAgain()}
+        />
       )}
 
       {step === "importing" && (
         <section className="rounded-lg border border-border bg-card p-6 text-sm">
-          {importError ? (
-            <div className="space-y-4">
-              <p role="alert" className="text-destructive">
-                {importError} — nothing was imported; the whole file was
-                rolled back.
-              </p>
-              <div className="flex gap-3">
-                <Button onClick={() => void runImport()}>Try again</Button>
-                <Button
-                  variant="outline"
-                  onClick={() => setStep("review")}
-                >
-                  Back to review
-                </Button>
-              </div>
-            </div>
+          {outcome ? (
+            <ImportOutcome
+              outcome={outcome}
+              onRetry={() => void runImport()}
+              onBack={() => setStep("review")}
+              onCheckAgain={() => void checkAgain()}
+            />
           ) : (
             <p role="status">
-              Importing {validation?.validRows.length ?? 0} transactions
-              across {validation?.customers.length ?? 0} customers…
+              Importing {selection?.rows.length ?? 0} transactions
+              across {selection?.customers.length ?? 0} customers…
             </p>
           )}
         </section>
       )}
 
-      {step === "done" && validation && importMutation.data && (
+      {step === "done" && loaded && selection && importMutation.data && (
         <section className="space-y-4 rounded-lg border border-border bg-card p-6">
           <h3 className="font-heading text-base font-semibold text-foreground">
-            {validation.invalidRows.length > 0
+            {loaded.review.invalidRows.length > 0
               ? "Partial import complete"
               : "Import complete"}
           </h3>
@@ -552,10 +383,24 @@ export function ImportPage() {
               Created {importMutation.data.customers_created} new
               customers.
             </li>
-            {validation.invalidRows.length > 0 && (
+            {loaded.review.invalidRows.length > 0 && (
               <li>
-                {validation.invalidRows.length} row(s) were skipped due to
+                {loaded.review.invalidRows.length} row(s) were skipped due to
                 errors.
+              </li>
+            )}
+            {loaded.review.match.recorded.length > 0 && (
+              <li>
+                {loaded.review.match.recorded.length === 1
+                  ? "1 row was already recorded and skipped."
+                  : `${loaded.review.match.recorded.length} rows were already recorded and skipped.`}
+              </li>
+            )}
+            {selection.skipped > 0 && (
+              <li>
+                {selection.skipped === 1
+                  ? "1 changed row was skipped."
+                  : `${selection.skipped} changed rows were skipped.`}
               </li>
             )}
           </ul>

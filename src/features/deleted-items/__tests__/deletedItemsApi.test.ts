@@ -22,6 +22,9 @@ const state = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   rpcValue: null as unknown,
   rpcError: null as { code: string; message: string } | null,
+  // R6: whole tables for the paged reads, cut at the server's row limit.
+  tables: {} as Record<string, Array<Record<string, unknown>>>,
+  serverLimit: 1000,
 }));
 
 vi.mock("@/lib/supabase", () => ({
@@ -35,9 +38,14 @@ vi.mock("@/lib/supabase", () => ({
       const calls: Call[] = [];
       calls.push({ method: "from", args: [table] });
       state.chains.push(calls);
+      // A count comes back only when the query asked for one.
+      let counted = false;
+      let range: [number, number] | null = null;
+      let ids: unknown[] | null = null;
       const chain = {
         select: (...args: unknown[]) => {
           calls.push({ method: "select", args });
+          counted = (args[1] as { count?: string } | undefined)?.count === "exact";
           return chain;
         },
         eq: (...args: unknown[]) => {
@@ -50,6 +58,7 @@ vi.mock("@/lib/supabase", () => ({
         },
         in: (...args: unknown[]) => {
           calls.push({ method: "in", args });
+          ids = args[1] as unknown[];
           return chain;
         },
         order: (...args: unknown[]) => {
@@ -60,17 +69,27 @@ vi.mock("@/lib/supabase", () => ({
           calls.push({ method: "limit", args });
           return chain;
         },
-        // Awaitable chain, resolving one queued value per query.
+        range: (from: number, to: number) => {
+          calls.push({ method: "range", args: [from, to] });
+          range = [from, to];
+          return chain;
+        },
+        // Awaitable chain: a table if the test set one, else one queued value per query.
         then: (
-          onFulfilled?: (value: { data: unknown; error: null }) => unknown,
-        ) =>
-          Promise.resolve({
-            data:
-              state.resolveQueue.length > 0
-                ? state.resolveQueue.shift()
-                : state.resolveValue,
-            error: null,
-          }).then(onFulfilled),
+          onFulfilled?: (value: { data: unknown; error: null; count: number | null }) => unknown,
+          onRejected?: (reason: unknown) => unknown,
+        ) => {
+          const value =
+            state.tables[table]?.filter((row) => !ids || ids.includes(row.id)) ??
+            (state.resolveQueue.length > 0 ? state.resolveQueue.shift() : state.resolveValue);
+          const rows = Array.isArray(value) ? value : null;
+          const data =
+            rows && range
+              ? rows.slice(range[0], Math.min(range[1] + 1, range[0] + state.serverLimit))
+              : value;
+          const count = rows && counted ? rows.length : null;
+          return Promise.resolve({ data, error: null, count }).then(onFulfilled, onRejected);
+        },
       };
       return chain;
     }),
@@ -99,6 +118,8 @@ describe("deletion API (S-52)", () => {
     state.rpcCalls.length = 0;
     state.rpcValue = null;
     state.rpcError = null;
+    state.tables = {};
+    state.serverLimit = 1000;
   });
 
   it("deleteTransaction calls the v3 RPC with the reason and resolves the log id", async () => {
@@ -220,15 +241,87 @@ it("purgeDeletionLog calls purge_deletion_log RPC with dry_run and scope", async
     expect(res.entries_removed).toBe(5);
   });
 
-  it("exportDeletionLog calls export_deletion_log RPC", async () => {
-    state.rpcValue = [{ id: "log-1", entity_type: "customer", label: "Cust 1" }];
-    const res = await exportDeletionLog("b1");
-    expect(state.rpcCalls).toContainEqual({
-      fn: "export_deletion_log",
-      args: {
-        p_business_id: "b1",
-      },
-    });
-    expect(res).toHaveLength(1);
+  const exportColumns =
+    "id, entity_type, label, summary, reason, deleted_at, deleted_by, restored_at, restored_by";
+
+  it("exportDeletionLog reads the deletion_log table, not the capped RPC", async () => {
+    state.tables = { deletion_log: [logRow], profiles: [] };
+    await exportDeletionLog("b1");
+    const calls = state.chains[0]!;
+    expect(calls).toContainEqual({ method: "from", args: ["deletion_log"] });
+    expect(calls).toContainEqual({ method: "select", args: [exportColumns, { count: "exact" }] });
+    expect(calls).toContainEqual({ method: "eq", args: ["business_id", "b1"] });
+    expect(calls.filter((c) => c.method === "order").map((c) => c.args)).toEqual([
+      ["deleted_at", { ascending: false }],
+      ["id", { ascending: true }],
+    ]);
+    expect(calls.some((c) => c.method === "is" || c.method === "limit")).toBe(false);
+    expect(exportColumns).not.toContain("snapshot");
+    expect(state.rpcCalls).toEqual([]);
+  });
+
+  it("exportDeletionLog returns every row when the server's limit is below the list", async () => {
+    state.serverLimit = 2;
+    state.tables = {
+      deletion_log: [1, 2, 3, 4, 5].map((n) => ({ ...logRow, id: `log-${n}` })),
+      profiles: [{ id: "u1", full_name: "Asha Verma", email: null }],
+    };
+    const rows = await exportDeletionLog("b1");
+    expect(rows.map((r) => r.id)).toEqual(["log-1", "log-2", "log-3", "log-4", "log-5"]);
+  });
+
+  it("exportDeletionLog takes the amount from the amount or the balance, as a number or null", async () => {
+    state.tables = {
+      deletion_log: [
+        { ...logRow, id: "a", summary: { amount: "500.50", balance: 1 } },
+        { ...logRow, id: "b", entity_type: "customer", summary: { amount: 1, balance: -20 } },
+        { ...logRow, id: "c", entity_type: "customer", summary: { balance: 0 } },
+        { ...logRow, id: "d", summary: {} },
+        { ...logRow, id: "e", entity_type: "customer", summary: { balance: null } },
+      ],
+      profiles: [],
+    };
+    const rows = await exportDeletionLog("b1");
+    expect(rows.map((r) => r.amount)).toEqual([500.5, -20, 0, null, null]);
+    expect(rows[0]).not.toHaveProperty("summary");
+  });
+
+  it("exportDeletionLog names the deleter and restorer, leaving a never-restored row empty", async () => {
+    const restored = { restored_at: "2026-10-21T09:00:00+00:00" };
+    state.tables = {
+      deletion_log: [
+        { ...logRow, id: "a", deleted_by: "u1", restored_by: "u2", ...restored },
+        { ...logRow, id: "b", deleted_by: "u2", restored_by: "gone", ...restored },
+        { ...logRow, id: "c", deleted_by: null, restored_by: null, ...restored },
+        { ...logRow, id: "d", deleted_by: "gone" },
+      ],
+      profiles: [
+        { id: "u1", full_name: "Asha Verma", email: "asha@example.com" },
+        { id: "u2", full_name: null, email: "editor@example.com" },
+      ],
+    };
+    const rows = await exportDeletionLog("b1");
+    expect(rows.map((r) => [r.deleter_name, r.restorer_name])).toEqual([
+      ["Asha Verma", "editor@example.com"],
+      ["editor@example.com", "Former member"],
+      ["Former member", "Former member"],
+      ["Former member", null],
+    ]);
+  });
+
+  it("exportDeletionLog looks names up in batches and reads every page of each", async () => {
+    state.serverLimit = 60;
+    const people = Array.from({ length: 150 }, (_, i) => `u${i}`);
+    state.tables = {
+      deletion_log: people.map((id) => ({ ...logRow, id: `log-${id}`, deleted_by: id })),
+      profiles: people.map((id) => ({ id, full_name: `Name ${id}`, email: null })),
+    };
+    const rows = await exportDeletionLog("b1");
+    expect(rows.map((r) => r.deleter_name)).toEqual(people.map((id) => `Name ${id}`));
+    const lookups = state.chains.filter((calls) => calls[0]!.args[0] === "profiles");
+    const sizes = lookups.map((calls) => (calls.find((c) => c.method === "in")!.args[1] as unknown[]).length);
+    expect(Math.max(...sizes)).toBe(100);
+    expect(lookups[0]).toContainEqual({ method: "select", args: ["id, full_name, email", { count: "exact" }] });
+    expect(lookups[0]).toContainEqual({ method: "order", args: ["id", { ascending: true }] });
   });
 });

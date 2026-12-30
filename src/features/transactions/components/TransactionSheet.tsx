@@ -18,6 +18,7 @@ import {
   useUpdateTransaction,
 } from '../hooks';
 import {
+  occurredAtFrom,
   transactionEditFormValues,
   transactionFormValues,
   transactionSchema,
@@ -94,12 +95,7 @@ export function TransactionSheet({
 
   const handleSubmit = async (values: Record<string, unknown>) => {
     const form = values as unknown as TransactionForm;
-    // Date and Time are the user's local wall clock — parsed WITHOUT a
-    // timezone marker, so JS builds the local instant. An empty time
-    // means the start of the picked day.
-    const occurredAt = new Date(
-      `${form.occurred_on}T${form.occurred_at_time || '00:00'}`,
-    ).toISOString();
+    const occurredAt = occurredAtFrom(form, edited?.occurred_at);
 
     if (edited) {
       // S-33 — same sheet, same rules; the row keeps its provenance

@@ -10,6 +10,7 @@ import { TextField } from "@/components/app/fields/TextField";
 import { TextAreaField } from "@/components/app/fields/TextAreaField";
 import { SelectField } from "@/components/app/fields/SelectField";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
+import { BackupNote } from "@/features/business/components/BackupNote";
 import { DangerZone } from "@/features/business/components/DangerZone";
 import { downloadBusinessBackup } from "@/features/import-export/exports";
 import { useExportRunner } from "@/features/import-export/hooks";
@@ -252,6 +253,7 @@ function BackupSection({ businessId }: { businessId: string }) {
           Download every customer and transaction in this business as two
           CSV files: customers.csv and transactions.csv.
         </p>
+        <BackupNote />
       </div>
 
       <div className="w-full max-w-xl">

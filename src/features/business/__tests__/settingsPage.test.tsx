@@ -281,5 +281,10 @@ describe("S-18 business settings page", () => {
         name: "Download backup",
       }),
     ).toBeTruthy();
+    expect(
+      within(backupSection as HTMLElement).getByText(
+        "Includes archived customers and voided entries. Does not include change history, recently deleted items or members.",
+      ),
+    ).toBeTruthy();
   });
 });
