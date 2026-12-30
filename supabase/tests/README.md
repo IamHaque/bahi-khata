@@ -31,12 +31,31 @@ It ignores psql start-up files and inherited `PGHOST`, `PGHOSTADDR`,
 `PGSERVICE` and `PGSERVICEFILE`.
 
 The runner stops at the first failure; success prints one NOTICE per
-section and ends with `==> SQL tests passed`.
+section and `==> SQL tests passed`, then runs
+`scripts/run-sql-concurrency-tests.sh` and ends with
+`==> concurrency cases passed`.
+
+## Cases that need more than one transaction
+
+`scripts/run-sql-concurrency-tests.sh` (called only by the runner) holds:
+
+- 10,000-row imports under the 8 s statement limit, with the time taken;
+- two sessions at once: ownership transfer against leave, remove and role
+  change in both orders, deleting a customer against an edit, two imports;
+- a check of `v33_precheck.sql`.
+
+These commit their fixtures, so they leave data behind.
+
+## Before applying a migration
+
+`v33_precheck.sql` is read-only. Run it against the target database before
+`20270101000000_v33_integrity_and_import.sql` to count stored rows that the
+new rules would refuse to have written again.
 
 ## Structure
 
 - **One transaction, rolled back at the end** — the suite leaves no test
-  data behind. The migrations stay, so use a new database for each run.
+  data behind (the concurrency cases do). The migrations stay, so use a new database for each run.
 - **Shared helpers live at the top** (in `pg_temp`): fixture creators and
   assertion helpers used by every section.
 - **Each section runs inside its own savepoint** and ends with
@@ -44,7 +63,7 @@ section and ends with `==> SQL tests passed`.
   and can reuse the same fixture UUIDs without colliding.
 - Any failure raises `TEST FAILED: <what> — expected X, got Y` and stops.
 
-## Sections (23)
+## Sections (25)
 
 | # | Section | Origin |
 | --- | --- | --- |
@@ -71,6 +90,8 @@ section and ends with `==> SQL tests passed`.
 | 21 | Deletion log export and purge (S-73) | new (v3.2) |
 | 22 | Ownership transfer (S-74) | new (v3.2) |
 | 23 | Bulk select and act (S-75) | new (v3.2) |
+| 24 | Ledger rules in the database and the import (`20270101000000`) | new (v3.3) |
+| 25 | Every v3.2 function runs | new (v3.2) |
 
 The ten per-migration files these replaced are archived in
 `supabase/tests_archive/` (the migrations themselves live in

@@ -57,3 +57,6 @@ else
   echo "==> SQL tests FAILED"
   exit 1
 fi
+
+# The cases one transaction cannot show: races, and the import time limit.
+BAHIKHATA_SQL_RUNNER=1 DATABASE_URL="$DATABASE_URL" bash scripts/run-sql-concurrency-tests.sh
