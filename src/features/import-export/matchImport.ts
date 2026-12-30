@@ -32,6 +32,7 @@ export interface MatchResult {
   recorded: Array<{ row: CsvRow; entry: RecordedEntry }>;
   changed: ChangedRow[];
   fresh: CsvRow[];
+  /** Imported entries that neither matched a row nor are listed as a row's candidate. */
   missing: RecordedEntry[];
 }
 
@@ -57,7 +58,7 @@ function bucket<T>(map: Map<string, T>, key: string, create: () => T): T {
 
 /**
  * Sorts file rows into already recorded, looks changed and new, and lists the imported
- * entries the file does not account for. Lookups only: never pairs every row with every entry.
+ * entries the result shows nowhere else. Lookups only: never pairs every row with every entry.
  */
 export function matchImport(rows: MatchInput[], entries: RecordedEntry[]): MatchResult {
   const result: MatchResult = { recorded: [], changed: [], fresh: [], missing: [] };
@@ -114,6 +115,7 @@ export function matchImport(rows: MatchInput[], entries: RecordedEntry[]): Match
     );
 
   // No leftover row equals a leftover entry in all four fields, so the buckets never overlap.
+  const shown = new Set<RecordedEntry>();
   for (const { row, customerId, values } of leftoverRows) {
     let candidateCount = 0;
     const candidates: Candidate[] = [];
@@ -122,6 +124,7 @@ export function matchImport(rows: MatchInput[], entries: RecordedEntry[]): Match
       candidateCount += near.length;
       for (let i = 0; i < near.length && candidates.length < 3; i++) {
         candidates.push({ entry: near[i]!, changedField });
+        shown.add(near[i]!);
       }
     }
     if (candidateCount === 0) {
@@ -134,7 +137,7 @@ export function matchImport(rows: MatchInput[], entries: RecordedEntry[]): Match
 
   const customers = new Set(rows.map((r) => r.customerId));
   result.missing = leftoverEntries.filter(
-    (e) => e.source === "import" && customers.has(e.customer_id) && rowsNear(e) === 0,
+    (e) => e.source === "import" && customers.has(e.customer_id) && !shown.has(e),
   );
   return result;
 }

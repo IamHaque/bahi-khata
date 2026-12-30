@@ -140,13 +140,28 @@ describe("matchImport", () => {
     expect(result.missing).toEqual([]);
   });
 
-  it("counts every candidate but lists three", () => {
+  it("counts every candidate, lists three and leaves the rest missing", () => {
     const entries = [1, 2, 3, 4, 5].map((n) => entry({ amount: n }));
     const result = matchImport([row()], entries);
 
     expect(result.changed[0]!.candidateCount).toBe(5);
-    expect(result.changed[0]!.candidates).toHaveLength(3);
-    expect(result.missing).toEqual([]);
+    expect(result.changed[0]!.candidates.map((c) => c.entry)).toEqual(entries.slice(0, 3));
+    expect(result.missing).toEqual(entries.slice(3));
+  });
+
+  it("keeps matched rows and entries out of the near counts", () => {
+    const rows = [row(), row({ amount: 101, rowNumber: 3 })];
+    const near = entry({ amount: 99 });
+
+    expect(matchImport(rows, [entry(), near]).changed).toEqual([
+      {
+        row: rows[1]!.row,
+        unclear: false,
+        candidateCount: 1,
+        candidates: [{ entry: near, changedField: "amount" }],
+      },
+    ]);
+    expect(matchImport([row()], [entry(), near]).missing).toEqual([near]);
   });
 
   it("trims notes and treats empty as none", () => {
@@ -167,7 +182,7 @@ describe("matchImport", () => {
     expect(matchImport([row()], [entry({ occurred_at: at(16, 0) })]).recorded).toEqual([]);
   });
 
-  it("lists as missing only untouched import entries of customers in the file", () => {
+  it("lists as missing only unshown import entries of customers in the file", () => {
     const first = entry({ amount: 1, note: "a" });
     const manual = entry({ amount: 2, note: "b", source: "manual" });
     const absent = entry({ customer_id: "c2" });
@@ -207,6 +222,7 @@ describe("matchImport", () => {
     expect(result.changed).toHaveLength(changed);
     expect(result.changed.every((c) => c.unclear && c.candidateCount === 10_000)).toBe(true);
     expect(result.fresh).toEqual([]);
-    expect(result.missing).toEqual([]);
+    // All-changed rows share one bucket, so every row shows its first three entries.
+    expect(result.missing).toEqual(changed ? entries.slice(3) : []);
   });
 });
