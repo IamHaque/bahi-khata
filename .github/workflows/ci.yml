@@ -51,6 +51,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/check-sql-guard.sh
       - name: Migrations and SQL tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
