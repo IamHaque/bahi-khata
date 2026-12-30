@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
-import { QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { AppError } from "@/lib/AppError";
 import { customerKeys, transactionKeys } from "@/lib/queryKeys";
 import { renderApp } from "@/test/app-render";
@@ -820,6 +820,37 @@ const checkAgain = async () =>
   userEvent.click(await screen.findByRole("button", { name: "Check again" }));
 
 describe("ImportPage unknown outcome (R8)", () => {
+  afterEach(() => onlineManager.setOnline(true));
+
+  it("sends an import clicked while offline, and reports it as unknown", async () => {
+    server.importError = new AppError("network", "Network error.");
+    renderPage();
+    await uploadLines(THREE);
+    const send = await screen.findByRole("button", {
+      name: "Import 3 transactions",
+    });
+    onlineManager.setOnline(false);
+    await userEvent.click(send);
+
+    expect(
+      await screen.findByRole("button", { name: "Check again" }),
+    ).toBeTruthy();
+    expect(importApi.importHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a check made while offline could not read the ledger", async () => {
+    await lostReply();
+    onlineManager.setOnline(false);
+    // The customers query pauses; the direct reads fail and end the check.
+    importApi.getRecordedEntries.mockRejectedValueOnce(
+      new AppError("network", "Network error."),
+    );
+    await checkAgain();
+
+    expect(await screen.findByText(CHECK_FAILED)).toBeTruthy();
+    expect(button("Check again")).toBeTruthy();
+  });
+
   it("keeps today's text for a refusal raised before sending", async () => {
     await importThree(new AppError("forbidden", "View-only access."));
 

@@ -31,6 +31,8 @@ export function useImportHistory(businessId: string) {
   const refreshLists = useRefreshImportedLists(businessId);
   const { assertCan } = usePermissions();
   return useMutation({
+    // Offline must fail now (R8); paused, it would send itself on reconnect.
+    networkMode: "always",
     mutationFn: (plan: ImportPlan) => {
       // S-21: a known viewer fails here, before the network.
       assertCan("importTransactions");
