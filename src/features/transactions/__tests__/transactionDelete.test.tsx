@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
@@ -9,6 +10,7 @@ import { TransactionsPage } from "@/features/transactions/pages/TransactionsPage
 import { CustomerDetailPage } from "@/features/customers/pages/CustomerDetailPage";
 import { TransactionDetailPage } from "@/pages/TransactionDetailPage";
 import { AppError } from "@/lib/AppError";
+import { customerKeys } from "@/lib/queryKeys";
 import type { Memberships } from "@/features/business/api";
 import type { CustomerListRow } from "@/features/customers/api";
 
@@ -323,11 +325,26 @@ describe("S-54 delete transaction entry points", () => {
     },
   ];
 
+  let client: QueryClient;
+  function GrabClient() {
+    client = useQueryClient();
+    return null;
+  }
+  const balanceKey = customerKeys.balance("c1", "b1");
+  async function refetchBalance() {
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: balanceKey });
+    });
+  }
+
   async function openDeleteOn({ path, route, element, openDelete }: (typeof pages)[number]) {
     renderApp(
-      <Routes>
-        <Route path={path} element={element} />
-      </Routes>,
+      <>
+        <GrabClient />
+        <Routes>
+          <Route path={path} element={element} />
+        </Routes>
+      </>,
       { session, route },
     );
     await openDelete();
@@ -364,6 +381,46 @@ describe("S-54 delete transaction entry points", () => {
       const dialog = await openDeleteOn(entry);
       await waitFor(() =>
         expect(transactionsApi.getCustomerBalance).toHaveBeenCalled(),
+      );
+      expect(within(dialog).queryByText(/balance will/)).toBeNull();
+    },
+  );
+
+  it.each(pages)(
+    "$page holds the cached balance back until the refetch resolves",
+    async (entry) => {
+      const dialog = await openDeleteOn(entry);
+      await within(dialog).findByText(/balance will change from ₹45,000\.00/);
+
+      let resolve!: (balance: number) => void;
+      transactionsApi.getCustomerBalance.mockReturnValue(
+        new Promise<number>((r) => (resolve = r)),
+      );
+      await refetchBalance();
+      await waitFor(() =>
+        expect(within(dialog).queryByText(/balance will/)).toBeNull(),
+      );
+
+      await act(async () => resolve(60000));
+      await within(dialog).findByText(
+        /balance will change from ₹60,000\.00 to ₹59,500\.00/,
+      );
+    },
+  );
+
+  it.each(pages)(
+    "$page drops the sentence when a later refetch fails",
+    async (entry) => {
+      const dialog = await openDeleteOn(entry);
+      await within(dialog).findByText(/balance will change/);
+
+      transactionsApi.getCustomerBalance.mockRejectedValue(new Error("boom"));
+      await refetchBalance();
+      await waitFor(() =>
+        expect(client.getQueryState(balanceKey)).toMatchObject({
+          status: "error",
+          fetchStatus: "idle",
+        }),
       );
       expect(within(dialog).queryByText(/balance will/)).toBeNull();
     },

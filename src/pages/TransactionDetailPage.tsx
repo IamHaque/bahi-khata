@@ -4,6 +4,7 @@ import { Money } from "@/components/app/Money";
 import { TypeBadge } from "@/components/app/TypeBadge";
 import { Button } from "@/components/ui/button";
 import {
+  settledBalance,
   useCustomerBalance,
   useRestoreTransaction,
   useTransaction,
@@ -295,7 +296,7 @@ export function TransactionDetailPage() {
         }}
         businessId={businessId}
         transaction={deleteTx}
-        currentBalance={balanceQuery.isError ? null : balanceQuery.data}
+        currentBalance={settledBalance(balanceQuery)}
       />
     </div>
   );

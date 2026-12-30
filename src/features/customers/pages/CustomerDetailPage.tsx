@@ -22,7 +22,7 @@ import type { CustomerListRow } from "@/features/customers/api";
 import { useLedgerRowActions } from "@/features/customers/useLedgerRowActions";
 import { VoidTransactionDialog } from "@/features/transactions/components/VoidTransactionDialog";
 import { DeleteTransactionDialog } from "@/features/transactions/components/DeleteTransactionDialog";
-import { useCustomerBalance, useCustomerLedger } from "@/features/transactions/hooks";
+import { settledBalance, useCustomerBalance, useCustomerLedger } from "@/features/transactions/hooks";
 import { openTransactionSheet } from "@/features/transactions/sheetStore";
 import { formatDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
@@ -385,7 +385,7 @@ export function CustomerDetailPage() {
             status: deleteTx.status,
           }
         }
-        currentBalance={balanceQuery.isError ? null : balanceQuery.data}
+        currentBalance={settledBalance(balanceQuery)}
         onVoidInstead={() => {
           if (deleteTx) setVoidTx(deleteTx);
         }}
