@@ -13,6 +13,10 @@ const CHANGED: Record<EntryField, string> = {
   note: "Note changed",
 };
 
+// The chosen item looks like the chosen option of a SegmentedField.
+const CHOICE_ITEM =
+  "pointer-coarse:min-h-11 aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary aria-pressed:hover:text-primary-foreground";
+
 export function ChangedRows({
   rows,
   choices,
@@ -103,10 +107,10 @@ export function ChangedRows({
                       if (picked) onChoose([row.rowNumber], picked);
                     }}
                   >
-                    <ToggleGroupItem value="add" className="pointer-coarse:min-h-11">
+                    <ToggleGroupItem value="add" className={CHOICE_ITEM}>
                       Add as new
                     </ToggleGroupItem>
-                    <ToggleGroupItem value="skip" className="pointer-coarse:min-h-11">
+                    <ToggleGroupItem value="skip" className={CHOICE_ITEM}>
                       Skip
                     </ToggleGroupItem>
                   </ToggleGroup>
