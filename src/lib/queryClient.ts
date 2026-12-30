@@ -1,10 +1,11 @@
 import {
   MutationCache,
+  onlineManager,
   QueryCache,
   QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { toAppError } from "@/lib/AppError";
+import { AppError, toAppError } from "@/lib/AppError";
 import { businessKeys } from "@/lib/queryKeys";
 
 /**
@@ -39,6 +40,11 @@ export function createAppQueryClient(): QueryClient {
       },
     }),
     mutationCache: new MutationCache({
+      onMutate: () => {
+        if (!onlineManager.isOnline()) {
+          throw new AppError("network", "You are offline. Nothing was saved. Check your connection and try again.");
+        }
+      },
       onError: (error) => {
         refetchMembershipsOnForbidden(client, error);
       },
@@ -49,7 +55,7 @@ export function createAppQueryClient(): QueryClient {
         staleTime: 0,
         refetchOnWindowFocus: false,
       },
-      mutations: { retry: false },
+      mutations: { retry: false, networkMode: "always" },
     },
   });
   return client;

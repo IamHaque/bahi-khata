@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { csvNumber, escapeCsvCell, toCsv } from "@/features/import-export/csv";
+import { csvNumber, csvPhone, escapeCsvCell, toCsv } from "@/features/import-export/csv";
 
 // S-39 — the safe-CSV rule the PRD pins: any cell beginning with =, +,
 // - or @ is prefixed so no spreadsheet executes it on open.
@@ -21,6 +21,16 @@ describe("escapeCsvCell (S-39)", () => {
     expect(escapeCsvCell("+1+cmd|' /C calc'!A0")).toBe("'+1+cmd|' /C calc'!A0");
     expect(escapeCsvCell("-2+3")).toBe("'-2+3");
     expect(escapeCsvCell("@here")).toBe("'@here");
+  });
+
+  it("leaves a plain + number in a phone column as typed (R23)", () => {
+    expect(escapeCsvCell(csvPhone("+880 1711-000000"))).toBe("+880 1711-000000");
+    expect(escapeCsvCell(csvPhone("+44 (20) 7946"))).toBe("+44 (20) 7946");
+    expect(escapeCsvCell(csvPhone("+1+cmd"))).toBe("'+1+cmd");
+    expect(escapeCsvCell(csvPhone("=1"))).toBe("'=1");
+    expect(escapeCsvCell(csvPhone("+ -"))).toBe("'+ -");
+    // Outside a phone column the same text stays protected.
+    expect(escapeCsvCell("+880")).toBe("'+880");
   });
 
   it("leaves ordinary cells and bare numbers alone", () => {

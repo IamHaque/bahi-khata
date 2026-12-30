@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
-import { ilikeContains } from "@/lib/search";
+import { searchCondition } from "@/lib/search";
 import { readAllPages } from "@/lib/readAllPages";
 import type { Customer } from "@/types";
 
@@ -124,8 +124,7 @@ export async function queryCustomers(
       .is("deleted_at", null);
 
     if (search) {
-      const pattern = ilikeContains(search);
-      query = query.or(`name.ilike.${pattern},phone.ilike.${pattern}`);
+      query = query.or(`${searchCondition("name", search)},${searchCondition("phone", search)}`);
     }
     if (status === "archived") {
       // S-30: the Archived filter is the one view that shows archived

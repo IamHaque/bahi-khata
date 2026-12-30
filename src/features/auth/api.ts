@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { authStorageKey, supabase } from "@/lib/supabase";
 import type { Session } from "@supabase/supabase-js";
 
 export async function getSession(): Promise<Session | null> {
@@ -28,6 +28,12 @@ export async function signInWithGoogle(): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
-  const { error } = await supabase.auth.signOut();
+  if (navigator.onLine) {
+    const { error } = await supabase.auth.signOut();
+    if (!error) return;
+  }
+  // With an expired token and no server, supabase-js keeps the session; drop it first.
+  localStorage.removeItem(authStorageKey);
+  const { error } = await supabase.auth.signOut({ scope: "local" });
   if (error) throw error;
 }

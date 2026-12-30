@@ -83,7 +83,7 @@ export function Topbar({
     try {
       await signOut();
     } catch {
-      // signOut errors are non-critical; Supabase clears the local session regardless
+      // non-critical: signOut drops the local session even when the server call fails
     }
   }, [signOut]);
 

@@ -6,22 +6,31 @@
 /** A leading =, +, - or @ marks a cell as a would-be formula. */
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
+/** A + and digits can only be a phone number, never a working formula. */
+const PLAIN_PHONE = /^\+(?=.*\d)[\d ()-]+$/;
+
 interface CsvNumber { kind: "number"; value: number }
-type CsvCell = string | number | CsvNumber;
+interface CsvPhone { kind: "phone"; value: string }
+type CsvCell = string | number | CsvNumber | CsvPhone;
 
 export function csvNumber(value: number): CsvNumber {
   return { kind: "number", value };
 }
 
+export function csvPhone(value: string): CsvPhone {
+  return { kind: "phone", value };
+}
+
 export function escapeCsvCell(value: CsvCell): string {
-  if (typeof value === "object") {
+  if (typeof value === "object" && value.kind === "number") {
     if (!Number.isFinite(value.value)) throw new Error("CSV numbers must be finite");
     return String(value.value);
   }
-  let text = String(value);
+  let text = typeof value === "object" ? value.value : String(value);
+  const plainPhone = typeof value === "object" && PLAIN_PHONE.test(text);
   // Spreadsheet formula injection: prefix first, THEN quote — the
   // apostrophe must survive inside the quotes.
-  if (FORMULA_PREFIX.test(text)) text = `'${text}`;
+  if (!plainPhone && FORMULA_PREFIX.test(text)) text = `'${text}`;
   if (/[",\n\r]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
   return text;
 }

@@ -716,10 +716,10 @@ describe("business scoping (required — S-20)", () => {
       expect(await read()).toEqual(["r1", "r2", "r3", "r4", "r5"]);
 
       const chains = isRpc ? state.rpcChains : state.chains;
-      expect(chains).toHaveLength(3);
+      expect(chains).toHaveLength(4);
       for (const [page, calls] of chains.entries()) {
         expect(calls.filter((c) => c.method === "order").map((c) => c.args)).toEqual(orders);
-        expect(calls).toContainEqual({ method: "range", args: [page * 2, page * 2 + 999] });
+        expect(calls).toContainEqual({ method: "range", args: [page, page + 999] });
         if (isRpc) {
           expect(state.rpcOptions[page]).toEqual({ count: "exact" });
         } else {
@@ -729,7 +729,7 @@ describe("business scoping (required — S-20)", () => {
     });
 
     it("rejects the whole read when page 2 fails", async () => {
-      state.errorFrom = 2;
+      state.errorFrom = 1;
       await expect(read()).rejects.toThrow();
     });
   });

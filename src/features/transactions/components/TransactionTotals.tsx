@@ -26,7 +26,7 @@ export function TransactionTotals({
     >
       <span className="text-muted-foreground">
         Totals for this filter
-        {total ? ` · ${total.entries} entries` : ""}
+        {total ? ` · ${total.entries} ${total.entries === 1 ? "entry" : "entries"}` : ""}
       </span>
       <span className="flex flex-wrap items-center gap-4">
         <span className="tabular-nums">

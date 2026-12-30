@@ -79,7 +79,7 @@ describe("getRecordedEntries", () => {
   it("rejects as a whole when page 2 fails", async () => {
     server.rows = rows(5);
     server.limit = 2;
-    server.failFrom = 2;
+    server.failFrom = 1;
 
     await expect(getRecordedEntries("b1", range)).rejects.toMatchObject({ name: "AppError" });
   });

@@ -39,6 +39,12 @@ describe("L-09 TransactionTotals", () => {
     expect(net.className).toContain("text-receivable");
   });
 
+  it("says 1 entry for one (R22)", () => {
+    render(<TransactionTotals total={{ entries: 1, total_charged: 1, total_paid: 0, net: 1 }} />);
+    expect(screen.getByText(/1 entry/)).toBeTruthy();
+    expect(screen.queryByText(/entries/)).toBeNull();
+  });
+
   it("shows em dashes while the rollup has not answered", () => {
     render(<TransactionTotals total={null} />);
 

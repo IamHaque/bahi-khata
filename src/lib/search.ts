@@ -1,10 +1,11 @@
 /**
- * A quoted "contains" pattern for ilike inside a PostgREST or() filter.
- * LIKE wildcards are escaped first, then the PostgREST quoting is added.
- * PostgREST reads * as a wildcard with no escape, so a typed * is sent
- * as _, which matches any one character.
+ * One quoted "contains" condition for a PostgREST or() filter.
+ * PostgREST turns * into % in like/ilike with no escape, so a term
+ * holding * is matched as an escaped regular expression instead.
  */
-export function ilikeContains(raw: string): string {
-  const like = raw.replace(/[\\%_]/g, (ch) => `\\${ch}`).replace(/\*/g, "_");
-  return `"${`%${like}%`.replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
+export function searchCondition(column: string, raw: string): string {
+  const [operator, pattern] = raw.includes("*")
+    ? ["imatch", raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")]
+    : ["ilike", `%${raw.replace(/[\\%_]/g, "\\$&")}%`];
+  return `${column}.${operator}."${pattern.replace(/[\\"]/g, "\\$&")}"`;
 }
