@@ -298,7 +298,8 @@ function loadEnvFile() {
   return out;
 }
 
-const env = loadEnvFile();
+// A process variable wins over .env, as it does in Vite, so a run can point both at a host that does not exist.
+const env = { ...loadEnvFile(), ...process.env };
 if (!env.VITE_SUPABASE_URL) {
   console.error(
     "FATAL: VITE_SUPABASE_URL is missing from .env (name only — no values are printed).",
@@ -860,6 +861,18 @@ function routeRest(urlObj, method, headers, postData) {
         }
         return jsonResult(DAILY_ACTIVITY);
       }
+      case "transaction_history":
+        return jsonResult([
+          {
+            id: "rev1",
+            action: "edit",
+            changes: { amount: { from: 100000, to: 125000.5 } },
+            reason: null,
+            changed_at: "2026-10-12T10:00:00.000Z",
+            changed_by: FAKE_USER.id,
+            actor_name: "Rahim Uddin",
+          },
+        ]);
       case "my_invitations":
         return jsonResult(MY_INVITATIONS);
       case "business_exists":
@@ -995,6 +1008,16 @@ function routeRest(urlObj, method, headers, postData) {
           })),
         );
       }
+      // getAllCustomerBalances: a paged list of the unarchived balances.
+      if (select === "id,balance" || select === "id, balance") {
+        if (fixtureMode === "empty") return jsonResult([]);
+        return jsonResult(
+          CUSTOMERS.filter((c) => !c.archived_at).map((c) => ({
+            id: c.id,
+            balance: CUSTOMER_BALANCES[c.id] ?? 0,
+          })),
+        );
+      }
       if (select.includes("customer_id")) {
         if (fixtureMode === "empty") return jsonResult([]);
         return jsonResult(
@@ -1070,6 +1093,11 @@ function routeRest(urlObj, method, headers, postData) {
       return jsonResult([]);
     }
 
+    // The deleted-items page is audited in its empty state.
+    case "/deletion_log":
+    case "/deletion_log_purges":
+      return jsonResult([]);
+
     default:
       unmatchedRequests.add(`GET ${pathname} — served []`);
       return jsonResult([]);
@@ -1119,6 +1147,11 @@ function fixtureFor(urlString, method, headers, postData) {
         return { hold: true };
       }
       fixture = routeRest(urlObj, method, headers, postData);
+      // Paged reads fail without a total; a list served whole is its own total.
+      const rows = fixture.status === 200 && fixture.body ? JSON.parse(fixture.body) : null;
+      if (/count=exact/.test(headers["prefer"] || "") && Array.isArray(rows) && !fixture.headers["content-range"]) {
+        Object.assign(fixture.headers, countHeaders(rows.length));
+      }
     } else {
       unmatchedRequests.add(`${method} ${urlObj.pathname} (unknown supabase path) — served []`);
       fixture = jsonResult([]);
@@ -2494,7 +2527,8 @@ async function main() {
 }
 
 main()
-  .then(() => process.exit(0))
+  // A request no fixture answered means some screen was measured on made-up data.
+  .then(() => process.exit(unmatchedRequests.size ? 1 : 0))
   .catch((err) => {
     console.error(`FATAL: ${err && err.message ? err.message : err}`);
     process.exit(1);

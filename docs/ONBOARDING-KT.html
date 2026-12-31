@@ -887,8 +887,9 @@ Ownership transfer is out of scope: the UI only ever offers Editor/Viewer.</p>
 flowchart LR
   U["1 Upload<br/>file ≤ 5 MB and ≤ 10,000 rows<br/>(rejected before parsing)"] --> V["2 Review<br/>whole file validated: headers<br/>customer_name,customer_phone,<br/>type,amount,date,note<br/>positive amount, date not future"]
   V --> P["Preview<br/>template CSV downloadable<br/>per-customer summary (New/Existing,<br/>resulting balance = current + delta)<br/>error rows with number + reason<br/>archived match = error, never a skip"]
-  P -->|"one forward button:<br/>Import N transactions"| R["3 Import<br/>import_history RPC (0008)<br/>ONE database transaction:<br/>creates new customers, re-matches<br/>by name+phone inside THIS business,<br/>tags source='import', historical dates"]
-  R -->|"any error → everything rolls back"| P
+  P -->|"one forward button:<br/>Import N transactions"| R["3 Import<br/>import_entries RPC (v3.3.0)<br/>ONE database transaction:<br/>creates new customers, re-matches<br/>by name+phone inside THIS business,<br/>tags source='import', historical dates"]
+  R -->|"refused → nothing saved"| P
+  R -->|"reply lost → check again"| P
   R --> D["4 Done<br/>counts from the DB<br/>'Partial import complete' if skipped"]
 </div>
 <figcaption class="fig-caption">Fig 5 — Import pipeline. The client validates and previews; the RPC re-does the matching so the commit cannot drift from the preview's scope.</figcaption>
