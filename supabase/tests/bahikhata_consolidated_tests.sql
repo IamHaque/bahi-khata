@@ -4212,9 +4212,9 @@ insert into public.transactions (id, business_id, customer_id, type, amount, not
 select pg_temp.expect_text('24.19 authenticated only reads and adds, anon nothing',
   (select string_agg(r || ':' || p || '=' || has_table_privilege(r, 'public.import_runs', p)::text, ',' order by r, n)
      from unnest(array['anon', 'authenticated']) r,
-          unnest(array['select', 'insert', 'update', 'delete']) with ordinality u(p, n)),
-  'anon:select=false,anon:insert=false,anon:update=false,anon:delete=false,'
-  'authenticated:select=true,authenticated:insert=true,authenticated:update=false,authenticated:delete=false');
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate']) with ordinality u(p, n)),
+  'anon:select=false,anon:insert=false,anon:update=false,anon:delete=false,anon:truncate=false,'
+  'authenticated:select=true,authenticated:insert=true,authenticated:update=false,authenticated:delete=false,authenticated:truncate=false');
 
 -- ---- 24.1 a new entry cannot carry forged facts ------------------------------
 savepoint t;
