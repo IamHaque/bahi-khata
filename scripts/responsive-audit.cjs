@@ -56,7 +56,8 @@
  * matched are answered with an empty array (never a 500) and LISTED in
  * the report so nothing silently renders wrong. A REST or auth request to any
  * other origin (the dev server was started with another VITE_SUPABASE_URL) is
- * failed, never sent, listed, and fails the run.
+ * failed, never sent, listed, and fails the run. So does a missing content
+ * marker, or a signed-in run that intercepts no request at all.
  *
  * SECRETS: VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are read from .env
  * silently to derive the `sb-<ref>-auth-token` storage key. No env value,
@@ -2539,6 +2540,17 @@ async function main() {
     console.log(`JSON report:  ${reportPath}`);
     console.log(`Screenshots:  ${shotsDir}${reviewDir ? `  (390/1440 review copies: ${reviewDir})` : ""}`);
     console.log("");
+
+    // A wrong session key lands on /login: nothing is requested and no marker renders.
+    const blank = results.flatMap((row) =>
+      Object.entries(row.cells)
+        .filter(([, cell]) => cell.status === "REDIRECTED/BLANK")
+        .map(([key]) => `${row.id} @ ${key}`),
+    );
+    const nothingLoaded = interceptionCount === 0 && ACTIVE_SCENARIOS.some((s) => !s.noSession);
+    if (blank.length > 0) console.error(`FAIL: content marker missing: ${blank.join(", ")}`);
+    if (nothingLoaded) console.error("FAIL: no supabase request was intercepted.");
+    return blank.length > 0 || nothingLoaded;
   } finally {
     if (cdp) cdp.close();
     chrome.kill();
@@ -2547,7 +2559,7 @@ async function main() {
 
 main()
   // A request no fixture answered means some screen was measured on made-up data.
-  .then(() => process.exit(unmatchedRequests.size || blockedRequests.size ? 1 : 0))
+  .then((loadFailed) => process.exit(loadFailed || unmatchedRequests.size || blockedRequests.size ? 1 : 0))
   .catch((err) => {
     console.error(`FATAL: ${err && err.message ? err.message : err}`);
     process.exit(1);

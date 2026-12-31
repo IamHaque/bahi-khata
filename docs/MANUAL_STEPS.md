@@ -7,11 +7,13 @@ and how to verify success.
 
 **Current state:** v3.2.2 is live. It is a client-only release
 (see "v3.2.2 client rollout" at the end). The database
-schema is the **seven-file v3.2 chain** described in section 0 below
-(consolidated baseline + two v3/v3.1 migrations + four v3.2 migrations).
+schema is the seven-file v3.2 chain (consolidated baseline + two v3/v3.1
+migrations + four v3.2 migrations).
 v3.2.1 and v3.2.2 are client-only; the database chain did not change.
-v3.3.0 adds an eighth migration and is not rolled out yet; see "v3.3.0
-rollout" at the end. Its client needs that migration.
+The current chain is the **eight-file v3.3 chain** described in section 0
+below: v3.3.0 adds `20270101000000_v33_integrity_and_import.sql` and is not
+rolled out yet; see "v3.3.0 rollout" at the end. Its client needs that
+migration.
 The pre-v3 chain (v1 baselines + `0001`-`0010`) is **archived** in
 `supabase/migrations_archive/` - those files were consolidated into
 `20261017000000_bahikhata_consolidated_schema.sql` and must not be
@@ -25,7 +27,7 @@ sections) is **history** - the record of how earlier builds were applied
 
 ---
 
-## 0. How to apply migrations (v3.2 chain - current)
+## 0. How to apply migrations (v3.3 chain - current)
 
 Migrations live in `supabase/migrations/` and are applied in filename
 order on a fresh database. Apply the chain once; the four v3.2 files are verified as re-runnable after the full chain:
