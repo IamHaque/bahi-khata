@@ -4,6 +4,7 @@ import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { renderApp } from "@/test/app-render";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { paths } from "@/lib/paths";
 
 const preload = vi.fn();
 
@@ -15,9 +16,9 @@ function renderGuarded(
 ) {
   return renderApp(
     <Routes>
-      <Route path="/login" element={<p>login page</p>} />
+      <Route path={paths.login} element={<p>login page</p>} />
       <Route element={<ProtectedRoute preload={load} />}>
-        <Route path="/" element={<p>private page</p>} />
+        <Route index element={<p>private page</p>} />
       </Route>
     </Routes>,
     { session: current },
