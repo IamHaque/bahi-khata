@@ -33,6 +33,20 @@ describe("escapeCsvCell (S-39)", () => {
     expect(escapeCsvCell("+880")).toBe("'+880");
   });
 
+  it("protects a hyphenated phone number that no space separates (R6)", () => {
+    expect(escapeCsvCell(csvPhone("+880-1711-000000"))).toBe("'+880-1711-000000");
+    expect(escapeCsvCell(csvPhone("+880 - 1711"))).toBe("'+880 - 1711");
+    for (const phone of [
+      "+880 1711-000000",
+      "+91-98765 43210",
+      "+880 1711 000000",
+      "+44 (20) 7946",
+      "+8801711000000",
+    ]) {
+      expect(escapeCsvCell(csvPhone(phone))).toBe(phone);
+    }
+  });
+
   it("leaves ordinary cells and bare numbers alone", () => {
     expect(escapeCsvCell("Asha Verma")).toBe("Asha Verma");
     expect(escapeCsvCell(1500)).toBe("1500");
