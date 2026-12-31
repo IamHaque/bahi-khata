@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { onlineManager, type MutationOptions } from "@tanstack/react-query";
 import { toAppError } from "@/lib/AppError";
 import { createAppQueryClient } from "@/lib/queryClient";
+import { reportError } from "@/lib/errorReporting";
 
 vi.mock("@/lib/supabase", () => ({ supabase: {} }));
+vi.mock("@/lib/errorReporting", () => ({ reportError: vi.fn() }));
 
 function run(mutationFn: MutationOptions["mutationFn"]) {
   const client = createAppQueryClient();
@@ -46,5 +48,26 @@ describe("mutations and the network (R20)", () => {
       throw new TypeError("Failed to fetch");
     }).catch((e: unknown) => e);
     expect(toAppError(error).message).toBe("Network error. Check your connection and try again.");
+  });
+});
+
+describe("error reporting (R2)", () => {
+  const fail = async () => {
+    throw new Error("boom");
+  };
+
+  it("hands a failed query to the reporter", async () => {
+    await expect(
+      createAppQueryClient().fetchQuery({ queryKey: ["x"], queryFn: fail }),
+    ).rejects.toThrow("boom");
+    expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ code: "unknown" }), "query");
+  });
+
+  it("hands a failed mutation to the reporter", async () => {
+    await expect(run(fail)).rejects.toThrow("boom");
+    expect(reportError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "unknown" }),
+      "mutation",
+    );
   });
 });

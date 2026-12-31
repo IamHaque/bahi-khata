@@ -18,7 +18,7 @@ import type { Memberships } from "@/features/business/api";
 // requires, written as tests so they re-run with every commit.
 //
 //  1. no service-role key in the repo or client bundle
-//  2. .env.example holds only the URL and the anon key
+//  2. .env.example holds only the URL, the anon key and the Sentry DSN
 //  3. no supabase client access outside the api layer
 //  4. user text is rendered as text, never as HTML
 
@@ -166,7 +166,7 @@ describe("S-42 client hygiene", () => {
     expect(offenders).toEqual([]);
   });
 
-  it(".env.example holds only the URL and the anon key", () => {
+  it(".env.example holds only the URL, the anon key and the Sentry DSN", () => {
     const example = readIfExists(join(ROOT, ".env.example"));
     expect(example).toBeTruthy();
     const keys = (example ?? "")
@@ -176,7 +176,7 @@ describe("S-42 client hygiene", () => {
       .filter((line) => !line.trim().startsWith("#"))
       .map((line) => (line.split("=")[0] ?? "").trim())
       .filter((key) => key.length > 0);
-    expect(keys).toEqual(["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"]);
+    expect(keys).toEqual(["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_SENTRY_DSN"]);
     // Placeholders, not real keys (real keys are JWT-shaped).
     for (const line of (example ?? "").split("\n")) {
       const value = line.split("=").slice(1).join("=");

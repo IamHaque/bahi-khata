@@ -6,6 +6,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { AppError, OFFLINE_MESSAGE, toAppError } from "@/lib/AppError";
+import { reportError } from "@/lib/errorReporting";
 import { businessKeys } from "@/lib/queryKeys";
 
 /**
@@ -37,6 +38,7 @@ export function createAppQueryClient(): QueryClient {
     queryCache: new QueryCache({
       onError: (error, query) => {
         refetchMembershipsOnForbidden(client, error, query.queryKey);
+        reportError(toAppError(error), "query");
       },
     }),
     mutationCache: new MutationCache({
@@ -48,6 +50,7 @@ export function createAppQueryClient(): QueryClient {
       },
       onError: (error) => {
         refetchMembershipsOnForbidden(client, error);
+        reportError(toAppError(error), "mutation");
       },
     }),
     defaultOptions: {

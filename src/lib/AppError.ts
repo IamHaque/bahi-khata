@@ -10,17 +10,24 @@ export class AppError extends Error {
   readonly code: AppErrorCode;
   /** True only when the database itself replied, so nothing was written. */
   readonly answered: boolean;
+  /** The Postgres or PostgREST code, when the database sent one. */
+  readonly dbCode?: string;
 
-  constructor(code: AppErrorCode, message: string, options?: { answered?: boolean }) {
+  constructor(
+    code: AppErrorCode,
+    message: string,
+    options?: { answered?: boolean; dbCode?: string },
+  ) {
     super(message);
     this.name = "AppError";
     this.code = code;
     this.answered = options?.answered ?? false;
+    this.dbCode = options?.dbCode;
   }
 }
 
 /** A code from Postgres or PostgREST means the database replied... */
-const REPLY_CODE = /^(?:[0-9A-Z]{5}|PGRST\d{3})$/;
+export const REPLY_CODE = /^(?:[0-9A-Z]{5}|PGRST\d{3})$/;
 /** ...except the ones that mean its own connection broke. */
 const BROKEN_CONNECTION = /^(?:08|57P|PGRST00)/;
 /** postgrest-js turns a failed fetch into a plain object with no code. */
@@ -49,9 +56,10 @@ export function toAppError(err: unknown): AppError {
     const { name, code, message } = err as SupabaseLikeError;
     const text = typeof message === "string" ? message : "";
     const sqlstate = typeof code === "string" ? code : "";
-    const answered = REPLY_CODE.test(sqlstate) && !BROKEN_CONNECTION.test(sqlstate);
+    const dbCode = REPLY_CODE.test(sqlstate) ? sqlstate : undefined;
+    const answered = dbCode !== undefined && !BROKEN_CONNECTION.test(dbCode);
     const appError = (kind: AppErrorCode, userMessage: string) =>
-      new AppError(kind, userMessage, { answered });
+      new AppError(kind, userMessage, { answered, dbCode });
 
     if (!sqlstate && (NETWORK_TEXT.test(text) || NETWORK_TEXT.test(String(name)))) {
       return appError("network", NETWORK_MESSAGE);
