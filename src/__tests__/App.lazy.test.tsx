@@ -33,6 +33,12 @@ describe("App route splitting (S-48)", () => {
     expect(source).not.toMatch(/import \{ (LoginPage|DashboardPage|CustomersPage) \}/);
   });
 
+  it("preloads the login chunk through the same import as its route", () => {
+    expect(source.match(/import\( "@\/pages\/Login"\)/g)).toHaveLength(1);
+    expect(source).toContain("<ProtectedRoute preload={loadLogin} />");
+    expect(source).toMatch(/lazy\(\(\) =>\s+loadLogin\(\)/);
+  });
+
   it("names each route chunk in vite.config.ts so bundle reports stay readable", () => {
     // Rollup ignores webpackChunkName; stable route names come from the
     // manualChunks map in vite.config.ts (verified below against dist/).

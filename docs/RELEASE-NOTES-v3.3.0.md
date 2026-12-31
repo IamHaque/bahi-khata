@@ -27,7 +27,7 @@ before then, because merging deploys the client: see "v3.3.0 rollout" in
 
 - When the device is offline, a change now says at once that nothing was saved.
   It is not sent later, and what you typed stays in the form.
-- You can sign out without a connection.
+- You can sign out without a connection, and the sign-in page still appears.
 
 ### Rules now kept by the database
 

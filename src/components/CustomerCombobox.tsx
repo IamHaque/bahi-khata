@@ -186,7 +186,7 @@ export function CustomerCombobox({
     search: debouncedSearch, status: "all", page: 1, pageSize: 20, sort: "name", dir: "asc",
   });
   const customers = data?.items ?? [];
-  const { data: selectedCustomer } = useCustomer(value ?? "", businessId, { enabled: !!value });
+  const { data: selectedCustomer } = useCustomer(value ?? "", businessId);
 
   useEffect(() => {
     if (open) {
