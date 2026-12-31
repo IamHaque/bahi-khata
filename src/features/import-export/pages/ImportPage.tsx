@@ -81,7 +81,9 @@ export function ImportPage() {
   } | null>(null);
   const [choices, setChoices] = useState<Choices>(new Map());
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [checkedAgain, setCheckedAgain] = useState(false);
+  const [checkedAfter, setCheckedAfter] = useState<"lost" | "refused" | null>(
+    null,
+  );
 
   const selection = useMemo(
     () => loaded && selectRows(loaded.review, choices, loaded.balances),
@@ -170,7 +172,7 @@ export function ImportPage() {
       setChecking(false);
     }
     setChoices(new Map());
-    setCheckedAgain(false);
+    setCheckedAfter(null);
     setFileName(file.name);
     setStep("review");
   }
@@ -232,7 +234,7 @@ export function ImportPage() {
     }
     // The rows these belonged to may have moved to another group.
     setChoices(new Map());
-    setCheckedAgain(true);
+    setCheckedAfter(outcome?.kind === "refused" ? "refused" : "lost");
     setOutcome(null);
     setStep("review");
   }
@@ -358,7 +360,7 @@ export function ImportPage() {
           onChoose={choose}
           onImport={() => void runImport()}
           onReset={reset}
-          checkedAgain={checkedAgain}
+          checkedAfter={checkedAfter}
           onCheckAgain={() => void checkAgain()}
         />
       )}
@@ -374,10 +376,9 @@ export function ImportPage() {
             />
           ) : (
             <p role="status">
-              Importing {selection?.rows.length ?? 0} transactions
-              across{" "}
-              {selection?.customers.filter((c) => c.transactions > 0).length ?? 0}{" "}
-              customers…
+              {selection && selection.rows.length === 0
+                ? `Updating ${selection.updates.length} ${selection.updates.length === 1 ? "entry" : "entries"}…`
+                : `Importing ${selection?.rows.length ?? 0} transactions across ${selection?.customers.filter((c) => c.transactions > 0).length ?? 0} customers…`}
             </p>
           )}
         </section>

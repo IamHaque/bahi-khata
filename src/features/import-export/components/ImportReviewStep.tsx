@@ -17,8 +17,8 @@ interface ImportReviewStepProps {
   onChoose: (rowNumbers: number[], choice: Choice) => void;
   onImport: () => void;
   onReset: () => void;
-  /** True once "Check again" rebuilt this review after a lost reply. */
-  checkedAgain: boolean;
+  /** Set once "Check again" rebuilt this review: what it followed. */
+  checkedAfter: "lost" | "refused" | null;
   onCheckAgain: () => void;
 }
 
@@ -30,7 +30,7 @@ export function ImportReviewStep({
   onChoose,
   onImport,
   onReset,
-  checkedAgain,
+  checkedAfter,
   onCheckAgain,
 }: ImportReviewStepProps) {
   const reasonId = useId();
@@ -49,17 +49,19 @@ export function ImportReviewStep({
 
   return (
     <section className="space-y-4">
-      {checkedAgain && (
+      {checkedAfter && (
         <div
           ref={noteRef}
           tabIndex={-1}
           className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm text-foreground"
         >
           <p>
-            Your ledger was checked again. Rows saved by the earlier try are
-            under Already recorded.
+            Your ledger was checked again.
+            {/* A refused try saved nothing. */}
+            {checkedAfter === "lost" &&
+              " Rows saved by the earlier try are under Already recorded."}
           </p>
-          {canImport && (
+          {checkedAfter === "lost" && canImport && (
             <>
               <p>
                 A slow import may still be finishing. Wait a minute and check
