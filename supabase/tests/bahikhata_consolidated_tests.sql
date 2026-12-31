@@ -1,10 +1,8 @@
 -- ============================================================================
 -- BahiKhata — CONSOLIDATED TEST SUITE (RLS, integrity and RPC behaviour)
 -- ============================================================================
--- PREREQUISITE: ALL THREE migrations applied, in order, to a SCRATCH database (never production):
---   20261017000000_bahikhata_consolidated_schema.sql, then
---   20261101000000_v3_deletion_log_and_integrity.sql, then
---   20261108000000_v31_last_payment_at.sql
+-- PREREQUISITE: every file in supabase/migrations/ applied, in filename order, to a SCRATCH
+--   database (never production). `npm run test:sql` does this itself on a throwaway database.
 --
 -- HOW IT WORKS
 --   * ONE transaction, rolled back at the end — nothing is ever committed.
