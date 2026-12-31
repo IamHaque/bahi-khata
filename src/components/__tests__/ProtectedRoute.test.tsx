@@ -9,11 +9,14 @@ const preload = vi.fn();
 
 const session = { user: { email: "ollie@example.com" } } as unknown as Session;
 
-function renderGuarded(current: Session | null) {
+function renderGuarded(
+  current: Session | null,
+  load: () => Promise<unknown> = preload,
+) {
   return renderApp(
     <Routes>
       <Route path="/login" element={<p>login page</p>} />
-      <Route element={<ProtectedRoute preload={preload} />}>
+      <Route element={<ProtectedRoute preload={load} />}>
         <Route path="/" element={<p>private page</p>} />
       </Route>
     </Routes>,
@@ -39,10 +42,15 @@ describe("ProtectedRoute preload", () => {
     expect(preload).not.toHaveBeenCalled();
   });
 
+  // A plain function: vi.fn would handle the rejection itself.
   it("swallows a failed fetch", async () => {
-    preload.mockRejectedValue(new Error("offline"));
-    renderGuarded(session);
+    let calls = 0;
+    const failing = () => {
+      calls += 1;
+      return Promise.reject(new Error("offline"));
+    };
+    renderGuarded(session, failing);
     await screen.findByText("private page");
-    await waitFor(() => expect(preload).toHaveBeenCalled());
+    await waitFor(() => expect(calls).toBeGreaterThan(0));
   });
 });
