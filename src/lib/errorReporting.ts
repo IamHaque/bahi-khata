@@ -62,12 +62,26 @@ function dbCodeOf(error: unknown): string | undefined {
   return typeof code === "string" && REPLY_CODE.test(code) ? code : undefined;
 }
 
+/**
+ * A Chrome stack starts with the message, which must not be parsed as frames.
+ * Firefox and Safari stacks have no header, so a match inside a frame stays.
+ */
+function withoutHeader(stack: string, message: string): string {
+  const start = stack.indexOf(message);
+  const end = start + message.length;
+  const before = stack.slice(0, start);
+  const isHeader =
+    start >= 0 &&
+    (before === "" || before.endsWith(": ")) &&
+    (end === stack.length || stack[end] === "\n");
+  return isHeader ? stack.slice(end) : stack;
+}
+
 /** File and position in the app's own files, oldest first; no function names. */
 function framesOf(error: unknown) {
   if (!(error instanceof Error) || !error.stack) return [];
-  // The stack starts with the message, which must not be parsed as frames.
-  const lines = error.stack.replace(error.message, "").split("\n");
-  return lines
+  return withoutHeader(error.stack, error.message)
+    .split("\n")
     .flatMap((line) => {
       const match = FRAME.exec(line);
       if (!match) return [];

@@ -134,6 +134,39 @@ describe("what a report holds (R3, R4)", () => {
     ]);
   });
 
+  it.each([
+    ["the usual header", "Error: "],
+    ["another name in the header", "Ledger: Error: "],
+    ["no name in the header", ""],
+  ])("reads no frame out of the message, with %s", async (_, prefix) => {
+    const origin = window.location.origin;
+    const error = new Error(`owes\n    at ${origin}/assets/Asha.js:1:2\nAsha@${origin}/assets/Asha.js:3:4`);
+    error.stack = `${prefix}${error.message}\n    at ${origin}/assets/b.js:4:5`;
+    const { reportError } = await load();
+
+    reportError(error, "window");
+
+    expect(sent().body).not.toContain("Asha");
+    expect(sent().event.exception.values[0].stacktrace.frames).toEqual([
+      { filename: "/assets/b.js", lineno: 4, colno: 5, in_app: true },
+    ]);
+  });
+
+  it.each(["3", "14", "abc", "f"])(
+    "keeps a headerless frame whole when the message is %s",
+    async (message) => {
+      const error = new Error(message);
+      error.stack = `f@${window.location.origin}/assets/index-abc.js:3:14`;
+      const { reportError } = await load();
+
+      reportError(error, "window");
+
+      expect(sent().event.exception.values[0].stacktrace.frames).toEqual([
+        { filename: "/assets/index-abc.js", lineno: 3, colno: 14, in_app: true },
+      ]);
+    },
+  );
+
   it("sends nothing of a plain rejection reason", async () => {
     const { reportError } = await load();
 
