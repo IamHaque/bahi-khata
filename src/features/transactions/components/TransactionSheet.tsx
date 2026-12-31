@@ -6,7 +6,7 @@ import { DateField } from '@/components/app/fields/DateField';
 import { TextField } from '@/components/app/fields/TextField';
 import { TextAreaField } from '@/components/app/fields/TextAreaField';
 import { Label } from '@/components/ui/label';
-import { CustomerCombobox } from '@/components/CustomerCombobox';
+import { CustomerCombobox } from '@/features/transactions/components/CustomerCombobox';
 import { CustomerFormDialog } from '@/features/customers/components/CustomerFormDialog';
 import { useCustomer } from '@/features/customers/hooks';
 import { formatMoney } from '@/lib/format';

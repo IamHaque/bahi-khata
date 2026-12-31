@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "@/test/app-render";
-import { LoginPage } from "@/pages/Login";
+import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { paths, routePatterns } from "@/lib/paths";
 
 // LoginPage reads the business context for the deep-link redirect; the

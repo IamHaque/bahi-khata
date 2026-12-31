@@ -7,8 +7,8 @@ import { renderApp } from "@/test/app-render";
 import { expectNoSeriousViolations } from "@/test/a11y";
 import { __setMatchMedia } from "@/test/setup";
 import { Topbar } from "@/components/layout/Topbar";
-import { LoginPage } from "@/pages/Login";
-import { TransactionDetailPage } from "@/pages/TransactionDetailPage";
+import { LoginPage } from "@/features/auth/pages/LoginPage";
+import { TransactionDetailPage } from "@/features/transactions/pages/TransactionDetailPage";
 import { BusinessesPage } from "@/features/business/pages/BusinessesPage";
 import { CreateBusinessPage } from "@/features/business/pages/CreateBusinessPage";
 import { SettingsPage } from "@/features/business/pages/SettingsPage";
@@ -74,7 +74,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(),
   queryTransactions: vi.fn(),
   transactionRollup: vi.fn(),
@@ -136,7 +135,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: transactionsApi.createTransaction,
-  createTransactionsBatch: transactionsApi.createTransactionsBatch,
   currentTimeZone: () => "UTC",
   deleteTransaction: vi.fn(),
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
@@ -427,10 +425,6 @@ beforeEach(() => {
     }),
   );
   transactionsApi.createTransaction.mockResolvedValue({ id: "t9" });
-  transactionsApi.createTransactionsBatch.mockResolvedValue({
-    customers_created: 0,
-    transactions_created: 0,
-  });
   transactionsApi.restoreTransaction.mockResolvedValue({});
   transactionsApi.updateTransaction.mockResolvedValue({});
   transactionsApi.voidTransaction.mockResolvedValue({});

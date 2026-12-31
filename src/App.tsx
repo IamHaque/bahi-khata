@@ -51,7 +51,7 @@ const DeletedItemsPage = lazy(() =>
 );
 // Also fetched by ProtectedRoute while signed in, so that an offline
 // sign-out can still show the page.
-const loadLogin = () => import( "@/pages/Login");
+const loadLogin = () => import( "@/features/auth/pages/LoginPage");
 const LoginPage = lazy(() =>
   loadLogin().then((m) => ({
     default: m.LoginPage,
@@ -93,7 +93,7 @@ const TransactionsPage = lazy(() =>
   ),
 );
 const TransactionDetailPage = lazy(() =>
-  import( "@/pages/TransactionDetailPage").then((m) => ({
+  import( "@/features/transactions/pages/TransactionDetailPage").then((m) => ({
     default: m.TransactionDetailPage,
   })),
 );

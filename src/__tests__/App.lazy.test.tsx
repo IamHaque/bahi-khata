@@ -34,7 +34,7 @@ describe("App route splitting (S-48)", () => {
   });
 
   it("preloads the login chunk through the same import as its route", () => {
-    expect(source.match(/import\( "@\/pages\/Login"\)/g)).toHaveLength(1);
+    expect(source.match(/import\( "@\/features\/auth\/pages\/LoginPage"\)/g)).toHaveLength(1);
     expect(source).toContain("<ProtectedRoute preload={loadLogin} />");
     expect(source).toMatch(/lazy\(\(\) =>\s+loadLogin\(\)/);
   });

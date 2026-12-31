@@ -182,43 +182,6 @@ export async function createTransaction(
   });
 }
 
-export async function createTransactionsBatch(
-  transactions: Array<{
-    customer_id: string;
-    type: TransactionType;
-    amount: number;
-    occurred_at: string;
-    note?: string;
-    source?: "manual" | "import";
-  }>,
-  businessId: string,
-): Promise<Transaction[]> {
-  return guard(async () => {
-    const { data: userResult } = await supabase.auth.getUser();
-    const userId = userResult.user?.id ?? "";
-
-    const rows = transactions.map((t) => ({
-      customer_id: t.customer_id,
-      type: t.type,
-      amount: t.amount,
-      occurred_at: t.occurred_at,
-      note: t.note ?? null,
-      source: t.source ?? "manual",
-      status: "active" as const,
-      created_by: userId,
-      business_id: businessId,
-    }));
-
-    const { data, error } = await supabase
-      .from("transactions")
-      .insert(rows)
-      .select();
-
-    if (error) throw error;
-    return data as Transaction[];
-  });
-}
-
 /**
  * S-34 — void instead of erase: the row stays, marked with who voided
  * it, when, and why. `updated_by` is deliberately untouched — it still

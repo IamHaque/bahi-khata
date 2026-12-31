@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 
 const sonnerMock = vi.hoisted(() => ({
-  toast: { success: vi.fn(), error: vi.fn(), promise: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("sonner", () => sonnerMock);
 
-import { toastSuccess, toastError, toastPromise } from "@/lib/toast";
+import { toastSuccess, toastError } from "@/lib/toast";
 
 describe("toast helper", () => {
   it("toastSuccess announces past-tense success with an optional action", () => {
@@ -24,17 +24,4 @@ describe("toast helper", () => {
     );
   });
 
-  it("toastPromise forwards loading/success/error messages", async () => {
-    const promise = Promise.resolve(1);
-    await toastPromise(promise, {
-      loading: "Saving",
-      success: "Saved",
-      error: "Could not save. Try again.",
-    });
-    expect(sonnerMock.toast.promise).toHaveBeenCalledWith(promise, {
-      loading: "Saving",
-      success: "Saved",
-      error: "Could not save. Try again.",
-    });
-  });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Download } from "lucide-react";
@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { useSort } from "@/hooks/useSort";
 import { usePageSize } from "@/hooks/usePageSize";
+import { useUpdateParams } from "@/hooks/useUpdateParams";
 import { usePermissions } from "@/features/business/hooks";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { useCustomer, useCustomers } from "@/features/customers/hooks";
@@ -39,7 +40,7 @@ import {
   useTransactionList,
   useTransactionRollup,
 } from "@/features/transactions/hooks";
-import { useBulkRestoreDeleted } from "@/features/deleted-items/hooks";
+import { useDeletedToast } from "@/features/deleted-items/hooks";
 import { BulkActionBar } from "@/components/app/BulkActionBar";
 import { BulkConfirmDialog } from "@/components/app/BulkConfirmDialog";
 import { formatMoney } from "@/lib/format";
@@ -123,27 +124,7 @@ export function TransactionsPage() {
 
   // SearchInput debounces its own callback (300 ms), so `q` is already
   // the settled value by the time it reaches the URL.
-  const updateParams = useCallback(
-    (
-      patch: Record<string, string | null>,
-      options?: { replace?: boolean },
-    ) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          for (const [key, value] of Object.entries(patch)) {
-            if (value === null || value === "") next.delete(key);
-            else next.set(key, value);
-          }
-          // Any change that is not itself a page change restarts at page 1.
-          if (!("page" in patch)) next.delete("page");
-          return next;
-        },
-        { replace: options?.replace ?? false },
-      );
-    },
-    [setSearchParams],
-  );
+  const updateParams = useUpdateParams(setSearchParams);
 
   const range = useMemo(
     () => buildRange(rangePreset, customFrom, customTo),
@@ -228,7 +209,7 @@ export function TransactionsPage() {
 
   const bulkVoid = useBulkSetTransactionsVoided(businessId);
   const bulkDelete = useBulkDeleteTransactions(businessId);
-  const bulkRestore = useBulkRestoreDeleted(businessId);
+  const showDeletedToast = useDeletedToast(businessId);
 
   const rows = list.data?.rows ?? [];
   const selectedRows = rows.filter((r) => selectedIds.includes(r.id));
@@ -271,25 +252,8 @@ export function TransactionsPage() {
     try {
       const result = await bulkDelete.mutateAsync({ ids: selectedIds });
       setBulkDeleteDialogOpen(false);
-      const deletedCount = result.count;
-      const logIds = result.log_ids;
       setSelectedIds([]);
-      toast.success(`Deleted ${deletedCount} ${deletedCount === 1 ? "transaction" : "transactions"}`, {
-        duration: 10000,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            bulkRestore.mutate(logIds, {
-              onSuccess: (cnt) => {
-                toast.success(`Restored ${cnt} items`);
-              },
-              onError: (err) => {
-                toast.error(toAppError(err).message);
-              },
-            });
-          },
-        },
-      });
+      showDeletedToast(result, "transaction");
     } catch (err) {
       toast.error(toAppError(err).message);
     }

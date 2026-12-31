@@ -15,10 +15,3 @@ export function toastError(action: string, error?: unknown) {
   const offline = error instanceof Error && error.message === OFFLINE_MESSAGE;
   toast.error(offline ? OFFLINE_MESSAGE : `Could not ${action}. Try again.`);
 }
-
-export function toastPromise<T>(
-  promise: Promise<T>,
-  messages: { loading: string; success: string; error: string },
-) {
-  return toast.promise(promise, messages);
-}

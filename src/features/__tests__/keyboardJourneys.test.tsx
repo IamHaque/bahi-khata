@@ -7,7 +7,7 @@ import { renderApp } from "@/test/app-render";
 import { __setMatchMedia } from "@/test/setup";
 import { Topbar } from "@/components/layout/Topbar";
 import { BusinessSwitcher } from "@/components/layout/BusinessSwitcher";
-import { LoginPage } from "@/pages/Login";
+import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { CreateBusinessPage } from "@/features/business/pages/CreateBusinessPage";
 import { CustomersPage } from "@/features/customers/pages/CustomersPage";
 import { CustomerDetailPage } from "@/features/customers/pages/CustomerDetailPage";
@@ -69,7 +69,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(),
   queryTransactions: vi.fn(),
   transactionRollup: vi.fn(),
@@ -146,7 +145,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: transactionsApi.createTransaction,
-  createTransactionsBatch: transactionsApi.createTransactionsBatch,
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
   queryTransactions: transactionsApi.queryTransactions,
   transactionRollup: transactionsApi.transactionRollup,

@@ -19,7 +19,7 @@ function walk(dir: string): string[] {
 const root = path.resolve(__dirname, "..");
 
 const scannedFiles = [
-  ...walk(path.join(root, "pages")),
+  ...walk(path.join(root, "features")).filter((f) => !f.includes("__tests__")),
   ...walk(path.join(root, "components")),
   path.join(root, "App.tsx"),
 ];

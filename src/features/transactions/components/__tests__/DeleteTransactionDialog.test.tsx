@@ -22,7 +22,6 @@ import type { Memberships } from "@/features/business/api";
 const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   currentTimeZone: vi.fn(() => "UTC"),
   deleteTransaction: vi.fn(),
   getAllCustomerBalances: vi.fn(async () => ({})),

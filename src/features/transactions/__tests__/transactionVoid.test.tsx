@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { renderApp } from "@/test/app-render";
 import { Topbar } from "@/components/layout/Topbar";
 import { CustomerDetailPage } from "@/features/customers/pages/CustomerDetailPage";
-import { TransactionDetailPage } from "@/pages/TransactionDetailPage";
+import { TransactionDetailPage } from "@/features/transactions/pages/TransactionDetailPage";
 import { paths, routePatterns } from "@/lib/paths";
 import { closeTransactionSheet } from "@/features/transactions/sheetStore";
 import type { Memberships } from "@/features/business/api";
@@ -28,7 +28,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(async () => ({})),
   queryTransactions: vi.fn(async () => ({ rows: [], total: 0 })),
   transactionRollup: vi.fn(async () => []),
@@ -82,7 +81,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: transactionsApi.createTransaction,
-  createTransactionsBatch: transactionsApi.createTransactionsBatch,
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
   queryTransactions: transactionsApi.queryTransactions,
   transactionRollup: transactionsApi.transactionRollup,

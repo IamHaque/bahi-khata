@@ -14,7 +14,7 @@ import {
 } from "@/test/app-render";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
-import { LoginPage } from "@/pages/Login";
+import { LoginPage } from "@/features/auth/pages/LoginPage";
 import { LandingResolver } from "@/features/business/pages/LandingResolver";
 import { BusinessesPage } from "@/features/business/pages/BusinessesPage";
 import type { BusinessSummary, Memberships } from "@/features/business/api";
