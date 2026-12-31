@@ -122,12 +122,13 @@ describe("what a report holds (R3, R4)", () => {
   it("reads Firefox and bare Chrome frames, oldest first", async () => {
     const origin = window.location.origin;
     const error = new Error("x");
-    error.stack = `inner@${origin}/src/a.ts?t=1:2:3\n    at ${origin}/assets/b.js:4:5`;
+    error.stack = `inner@${origin}/src/a.ts?t=1:2:3\n    at ${origin}/assets/b.js:4:5\n    at async ${origin}/assets/c.js:1:2`;
     const { reportError } = await load();
 
     reportError(error, "window");
 
     expect(sent().event.exception.values[0].stacktrace.frames).toEqual([
+      { filename: "/assets/c.js", lineno: 1, colno: 2, in_app: true },
       { filename: "/assets/b.js", lineno: 4, colno: 5, in_app: true },
       { filename: "/src/a.ts", lineno: 2, colno: 3, in_app: true },
     ]);
@@ -194,6 +195,31 @@ describe("what is not reported (R2, R5)", () => {
 
     reportError(errorAt(1), "window");
     reportError(errorAt(1), "window");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells apart unknown failures that share their top frame", async () => {
+    const { reportError, AppError: Fresh } = await load();
+    const from = (line: number) => {
+      const error = new Fresh("unknown", "x");
+      const app = `${window.location.origin}/assets/index-abc.js`;
+      error.stack = `AppError: x\n    at new AppError (${app}:1:1)\n    at f (${app}:${line}:1)`;
+      return error;
+    };
+
+    reportError(from(2), "query");
+    reportError(from(3), "query");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends one error object once, whichever sources report it", async () => {
+    const { reportError } = await load();
+    const error = errorAt(1);
+
+    reportError(error, "mutation");
+    reportError(error, "promise");
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

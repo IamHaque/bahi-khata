@@ -20,11 +20,13 @@ const ERROR_NAMES = [
 ];
 const MAX_REPORTS = 10;
 /** A Chrome ("at fn (url:1:2)", "at url:1:2") or Firefox ("fn@url:1:2") frame. */
-const FRAME = /(?:^\s*at (?:.*\()?|@)(https?:\/\/[^\s()]+):(\d+):(\d+)\)?\s*$/;
+const FRAME = /(?:^\s*at (?:async )?(?:.*\()?|@)(https?:\/\/[^\s()]+):(\d+):(\d+)\)?\s*$/;
 const APP_FILE = /^\/(?:assets|src)\//;
 
 let endpoint: string | undefined;
 const sent = new Set<string>();
+/** One error object can reach two sources (mutation, then promise). */
+const reported = new WeakSet<object>();
 
 export function startErrorReporting(dsn: string | undefined): void {
   if (endpoint || !dsn) return;
@@ -83,6 +85,10 @@ export function reportError(error: unknown, source: Source): void {
   try {
     // Expected failures (offline, refused, invalid input) are not reported.
     if (error instanceof AppError && error.code !== "unknown") return;
+    if (typeof error === "object" && error !== null) {
+      if (reported.has(error)) return;
+      reported.add(error);
+    }
 
     const name = (error as { name?: unknown } | null | undefined)?.name;
     const type = ERROR_NAMES.find((known) => known === name) ?? "Error";
@@ -91,7 +97,7 @@ export function reportError(error: unknown, source: Source): void {
     const value = [source, app, db].filter(Boolean).join(" ");
     const frames = framesOf(error);
 
-    const key = JSON.stringify([type, value, frames[frames.length - 1]]);
+    const key = JSON.stringify([type, value, frames]);
     if (sent.has(key) || sent.size >= MAX_REPORTS) return;
     sent.add(key);
 
