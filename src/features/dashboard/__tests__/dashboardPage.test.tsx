@@ -109,7 +109,13 @@ vi.mock("@/features/transactions/api", () => ({
 vi.mock("@/features/dashboard/api", () => ({
   getDailyActivity: dashboardApi.getDailyActivity,
   getActivityFeed: dashboardApi.getActivityFeed,
+  getCustomerPhones: vi.fn(async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, "9876543210"]))),
   getLastPayments: vi.fn(async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, null]))),
+}));
+// renderApp mounts no BusinessProvider; the page reads only the business name from it.
+vi.mock("@/contexts/BusinessContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/BusinessContext")>()),
+  useBusinessContext: () => ({ business: null }),
 }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },

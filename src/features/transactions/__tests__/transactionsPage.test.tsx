@@ -16,7 +16,7 @@ import { paths, routePatterns } from "@/lib/paths";
 import type { Memberships } from "@/features/business/api";
 import type { CustomerListRow } from "@/features/customers/api";
 
-const dashboardApi = vi.hoisted(() => ({ getDailyActivity: vi.fn() }));
+const dashboardApi = vi.hoisted(() => ({ getDailyActivity: vi.fn(), getCustomerPhones: vi.fn() }));
 vi.mock("@/features/dashboard/api", () => dashboardApi);
 
 const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));

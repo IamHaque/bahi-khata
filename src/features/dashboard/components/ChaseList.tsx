@@ -1,3 +1,4 @@
+import { MessageCircle } from "lucide-react";
 import { Link } from "react-router-dom";
 import { LeaderRow } from "@/components/app/LeaderRow";
 import { Monogram } from "@/components/app/Monogram";
@@ -6,18 +7,22 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { paths } from "@/lib/paths";
 import { CHASE_AFTER_DAYS, formatLastPaymentSub } from "../chase";
-import { useLastPayments } from "../hooks";
+import { useCustomerPhones, useLastPayments } from "../hooks";
+import { whatsappNumber, whatsappReminderUrl } from "../whatsapp";
 import type { DashboardTopDebtor } from "@/features/transactions/api";
 
 export interface ChaseListProps {
   businessId: string;
   customers: DashboardTopDebtor[];
+  /** Named in the WhatsApp reminder. */
+  businessName?: string;
   lastPaymentsOverride?: Record<string, string | null>;
 }
 
 export function ChaseList({
   businessId,
   customers,
+  businessName = "",
   lastPaymentsOverride,
 }: ChaseListProps) {
   const topDebtors = customers.slice(0, 5);
@@ -30,6 +35,7 @@ export function ChaseList({
   const payments = lastPaymentsOverride ?? history.data ?? {};
   const historyFailed = !lastPaymentsOverride && history.isError;
   const historyReady = !!lastPaymentsOverride || history.isSuccess;
+  const phones = useCustomerPhones(businessId, ids);
 
   return (
     <Card className="p-6 min-w-0">
@@ -39,10 +45,19 @@ export function ChaseList({
       <p className="mt-1 text-xs text-muted-foreground">
         Largest balances first. Flagged when nothing was paid for {CHASE_AFTER_DAYS} days.
       </p>
-      {historyFailed && topDebtors.length > 0 && (
+      {(historyFailed || phones.isError) && topDebtors.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Payment history unavailable</span>
-          <Button type="button" variant="outline" onClick={() => void history.refetch()}>Retry</Button>
+          <span className="text-sm text-muted-foreground">{historyFailed ? "Payment history unavailable" : "Phone numbers unavailable"}</span>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (historyFailed) void history.refetch();
+              if (phones.isError) void phones.refetch();
+            }}
+          >
+            Retry
+          </Button>
         </div>
       )}
 
@@ -58,6 +73,14 @@ export function ChaseList({
               const { sub, days } = historyReady && lastPaymentAt !== undefined
                 ? formatLastPaymentSub(lastPaymentAt)
                 : { sub: "—", days: null };
+              const phone = phones.data?.[customer.id];
+              const number = whatsappNumber(phone ?? null);
+              const phoneNote = !phones.data || number
+                ? ""
+                : phone?.trim()
+                  ? " · phone not usable for WhatsApp"
+                  : " · no phone number";
+              const reminderLabel = `Send WhatsApp reminder to ${customer.name}`;
 
               return (
                 <LeaderRow
@@ -73,8 +96,30 @@ export function ChaseList({
                       {customer.name}
                     </Link>
                   }
-                  sub={sub}
-                  trailing={<AgeFlag days={days} />}
+                  sub={`${sub}${phoneNote}`}
+                  trailing={
+                    <>
+                      <AgeFlag days={days} />
+                      {number && (
+                        // z-10 keeps it above the name link's full-row touch overlay.
+                        <a
+                          href={whatsappReminderUrl(number, {
+                            customer: customer.name,
+                            business: businessName,
+                            balance: customer.balance,
+                            days,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={reminderLabel}
+                          title={reminderLabel}
+                          className="relative z-10 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                        >
+                          <MessageCircle className="size-4" aria-hidden="true" />
+                        </a>
+                      )}
+                    </>
+                  }
                   amount={customer.balance}
                   className="relative"
                 />

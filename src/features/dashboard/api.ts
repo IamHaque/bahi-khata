@@ -155,3 +155,20 @@ export async function getLastPayments(
     );
   });
 }
+
+/** R13 — main phones for the chase rows; neither dashboard read carries them. */
+export async function getCustomerPhones(
+  ids: string[],
+): Promise<Record<string, string | null>> {
+  if (ids.length === 0) return {};
+  return guard(async () => {
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id, phone")
+      .in("id", ids);
+    if (error) throw error;
+    return Object.fromEntries(
+      (data ?? []).map((r) => [r.id as string, (r.phone as string | null) ?? null]),
+    );
+  });
+}
