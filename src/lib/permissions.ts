@@ -1,7 +1,7 @@
 import { AppError } from "@/lib/AppError";
 
 /**
- * The permission matrix from PRD section 3 — the single source the UI
+ * The permission matrix — the single source the UI
  * asks "may this role do this?" (S-21). The DATABASE remains the source
  * of truth (row-level security); this matrix only shapes what the UI
  * shows or enables. docs/UI-CONTRACT.md maps every action here to the

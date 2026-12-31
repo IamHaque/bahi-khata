@@ -1,14 +1,10 @@
 # Row-Level Security and database permissions
 
-This is the current picture for the **multi-business schema** (the v3.3 chain
-of eight migrations: consolidated baseline, two v3/v3.1, four v3.2 and one
-v3.3). It
-supersedes the v1 single-business notes that used to live in
-`supabase/RLS.md`; those policies were dropped by S-20's contract phase.
+This is the current picture for the multi-business schema: the eight
+migrations in `supabase/migrations/`.
 
 Prose here is a map, not the proof. Every claim below is asserted by the
-SQL suite (`supabase/tests/bahikhata_consolidated_tests.sql`, 25 sections, 24 policies;
-plus the ten archived v2 files), which runs via `npm run test:sql`
+SQL suite (`supabase/tests/bahikhata_consolidated_tests.sql`, 25 sections, 24 policies), which runs via `npm run test:sql`
 against a scratch Postgres. The database is the source of truth; the UI
 permission matrix (`src/lib/permissions.ts`) only shapes what is shown.
 
@@ -79,8 +75,7 @@ The security-invoker view gained two computed relationship columns:
 - `last_activity_at` — latest non-voided transaction date (S-53: the
   customers list reads it instead of embedding transaction rows);
 - `last_payment_at` — latest payment date, counting only non-voided
-  payments of any type (v3.1 migration; feeds "Who to chase" when gate
-  G-A1 is approved).
+  payments of any type (v3.1 migration; feeds "Who to chase").
 
 ## v3.2 additions (S-72)
 
@@ -141,14 +136,13 @@ The three v3 actions are Owner-only and each has a suite section:
 | `deleteTransaction` | ✅ | ❌ | ❌ | §15 (delete_transaction: editor/viewer/outsider refused `42501`) |
 | `viewDeletedItems` | ✅ | ❌ | ❌ | §15/§16 (deletion_log reads: Owner rows only; editor/outsider zero rows) |
 | `restoreDeleted` | ✅ | ❌ | ❌ | §16 (restore_deleted: editor/viewer/outsider refused) |
-| `deleteCustomer` (entry points widened, D-15) | ✅ | ❌ | ❌ | §15/§16 + archived v2 `0004` §8 |
+| `deleteCustomer` (entry points widened, D-15) | ✅ | ❌ | ❌ | §07, §15/§16 |
 | `transferOwnership` | ✅ | ❌ | ❌ | §22 (transfer_ownership: editor/viewer/outsider refused `42501`) |
 
 The v2 rows (`view`, `export`, `manageCustomers`, `archiveCustomers`,
 `manageTransactions`, `importTransactions`, `manageBusiness`,
 `manageMembers`, `deleteBusiness`, `leaveBusiness`) are unchanged and
-still asserted in the same suite (formerly `0002`/`0002c`, now
-consolidated sections 1–14).
+still asserted in the same suite (sections 01–14).
 
 ## How to re-run the proofs
 
