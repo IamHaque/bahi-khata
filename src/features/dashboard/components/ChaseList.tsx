@@ -98,7 +98,8 @@ export function ChaseList({
                   }
                   sub={`${sub}${phoneNote}`}
                   trailing={
-                    <>
+                    // Narrow screens: a second line, so the name keeps the row's width.
+                    <div className="contents max-sm:col-start-2 max-sm:flex max-sm:items-center max-sm:gap-2.5">
                       <AgeFlag days={days} />
                       {number && (
                         // z-10 keeps it above the name link's full-row touch overlay.
@@ -118,10 +119,10 @@ export function ChaseList({
                           <MessageCircle className="size-4" aria-hidden="true" />
                         </a>
                       )}
-                    </>
+                    </div>
                   }
                   amount={customer.balance}
-                  className="relative"
+                  className="relative max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:[&>.min-w-0]:col-span-2 max-sm:[&>.leader-dots]:hidden"
                 />
               );
             })}
