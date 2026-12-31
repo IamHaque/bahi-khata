@@ -778,7 +778,7 @@ function headCount(total) {
   return { status: 200, headers: countHeaders(total), body: "" };
 }
 
-function single(row, selectHint) {
+function single(row) {
   if (row === undefined || row === null) {
     // PostgREST 406 for Accept: application/vnd.pgrst.object+json, which
     // supabase-js maps to a PGRST116 error (maybeSingle → null).
@@ -851,7 +851,9 @@ function routeRest(urlObj, method, headers, postData) {
         let pDays = 7;
         try {
           pDays = JSON.parse(postData || "{}").p_days ?? 7;
-        } catch {}
+        } catch {
+          // unreadable body: keep the default
+        }
         if (pDays > 7) {
           const rows = [];
           for (let i = pDays - 1; i >= 0; i--) {
@@ -1281,7 +1283,9 @@ async function devServerUp() {
         DEV_ORIGIN = origin;
         return true;
       }
-    } catch {}
+    } catch {
+      // nothing listening there: try the next origin
+    }
   }
   return false;
 }
@@ -1755,7 +1759,7 @@ const AUDIT_TABLES_SOURCE = (width, isTouch) => `(() => {
 })()`;
 
 /** Chart audit: Activity card no horizontal overflow at 360 and 390. */
-const AUDIT_CHART_SOURCE = (width) => `(() => {
+const AUDIT_CHART_SOURCE = () => `(() => {
   const failures = [];
   const chartGroup = document.querySelector('[aria-label="Activity chart, use left and right arrow keys"]');
   if (chartGroup) {
@@ -1799,12 +1803,6 @@ async function pressEscape(cdp) {
   await sleep(150);
 }
 
-async function pressEnter(cdp) {
-  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
-  await sleep(150);
-}
-
 async function evaluate(cdp, expression) {
   const result = await cdp.send("Runtime.evaluate", {
     expression,
@@ -1834,10 +1832,6 @@ async function waitFor(cdp, expression, timeoutMs) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
-
-function routeSlug(routePath) {
-  return routePath.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "root";
-}
 
 async function main() {
   // Self-check: a request for another origin must never reach the network.
@@ -2047,9 +2041,9 @@ async function main() {
         }
       }
 
-      // Colour theme: next-themes follows the emulated prefers-color-scheme;
+      // Colour theme: the app theme follows the emulated prefers-color-scheme;
       // record honestly and force the class only as a fallback.
-      let themeApplied = "next-themes";
+      let themeApplied = "app theme";
       const darkNow = await evaluate(cdp, `(() => document.documentElement.classList.contains("dark"))()`);
       if (theme === "dark" && !darkNow) {
         await evaluate(cdp, `(() => { document.documentElement.classList.add("dark"); return true; })()`);
@@ -2258,7 +2252,7 @@ async function main() {
 
           // ---- Chart audit (PRD U-06) ----
           if (scenario.id.startsWith("dashboard-chart") || scenario.id === "dashboard-data") {
-            const chartAudit = await evaluate(cdp, AUDIT_CHART_SOURCE(width));
+            const chartAudit = await evaluate(cdp, AUDIT_CHART_SOURCE());
             if (chartAudit && !chartAudit.ok && chartAudit.failures.length > 0) {
               if (status === "PASS") status = "FAIL";
               detail = (detail ? detail + "; " : "") + chartAudit.failures.join("; ");

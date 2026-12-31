@@ -58,7 +58,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   currentTimeZone: transactionsApi.currentTimeZone,
   deleteTransaction: transactionsApi.deleteTransaction,
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,

@@ -1,8 +1,8 @@
 # BahiKhata v3.1 - UI Contract
 
-## Tokens and class rules (PRD v3.1 sections 5.2 and 5.6 — applied in L-01 and S-67)
+## Tokens and class rules
 
-Tokens come from `design/design-tokens.ledger.css` (applied by L-01, verified by 82 automated contrast checks).
+Tokens live in `src/index.css`, verified by 82 automated contrast checks.
 
 | Need | Use | Never |
 |---|---|---|
@@ -37,7 +37,7 @@ Tokens come from `design/design-tokens.ledger.css` (applied by L-01, verified by
   Bricolage Grotesque (`font-heading` / `font-display`) for headings and
   hero figures. The v2 "one UI font" rule is retired.
 
-## Consistency checklist (copied from PRD §8 — owned by S-13)
+## Consistency checklist
 
 - **Page frame:** every page uses `PageHeader` (title, short description,
   at most one primary action on the right). One primary button per screen.
@@ -58,14 +58,14 @@ Tokens come from `design/design-tokens.ledger.css` (applied by L-01, verified by
   `formatRelative`. Amounts are right-aligned, tabular, never truncated.
 - **Color:** semantic tokens only. Balance meaning always has a text
   label as well as color.
-- **Permissions:** every write action is wrapped in `Can`. Viewers never
+- **Permissions:** every write control is shown only when `can(role, action)` allows it. Viewers never
   see a control that would fail.
 - **Accessibility:** labelled controls, focus management, live
   announcements, 44-pixel touch targets, reduced motion respected.
 - **Paths and keys:** links from `paths.ts`, query keys from
   `queryKeys.ts` with the business prefix.
 
-## Copy glossary (PRD v3.1 §5.6 — applied in S-67, replaces the v2 table)
+## Copy glossary
 
 | Concept | Use | Never |
 | --------------------------- | ----------------------------- | ----------------------------- |
@@ -102,7 +102,7 @@ is **Particulars** (D-27).
 Shared components (the `ui/` primitives plus the L-04 ledger set):
 
 - Primitives: `Button`, `IconButton`, `Tooltip`, `Input`, `Select`, `Textarea`, `Switch`, `Tabs`,
-  `Card`, `Dialog`, `AlertDialog`, `Sheet`, `Popover`, `Menu`,
+  `Card`, `Dialog`, `Sheet`, `Popover`, `Menu`,
   `EntityDialog`, `ConfirmDialog`, `MoneyField`.
 - Ledger (L-04): `LeaderRow` (label + dotted leader + amount, never
   truncates the amount), `TotalsRule` (single rule above, double below),
@@ -113,7 +113,7 @@ Shared components (the `ui/` primitives plus the L-04 ledger set):
   `Skeleton`, `StatCard`, `Money`/`formatMoney`, `LedgerTable` (the L-07
   real-table ledger with caption, header cells and a Totals row).
 
-## Table anatomy (PRD v3.2 U-02, D-33)
+## Table anatomy
 
 Every list and table follows one shared contract:
 1. **One component:** `DataTable` is the single table component across the app.
@@ -134,7 +134,7 @@ Every list and table follows one shared contract:
 7. **Footer & Totals:** `TableFooter` supports standard pagination (`Showing a–b of n`, rows per page, prev/next) and `mode="more"` (`Showing k of n`, "Show more" button). `totals` slot renders a `TotalsRule` within `tfoot`.
 8. **Top row slot:** `topRow` renders an optional `<tr>` above `tbody` for inline quick-entry.
 
-## Dashboard Activity chart (PRD v3.2 U-06, D-34)
+## Dashboard Activity chart
 
 1. **Grouped bar chart:** Charges (receivable) and payments (credit) side by side above zero; net remains in the summary. Zero-based Y-axis with nice limits and compact INR formatting (0, 1k, 50k, 1L, 10L, 1Cr).
 2. **Range controls:** 7 days, 30 days, 90 days, 12 months synced to URL (?activity=30 default).
@@ -148,27 +148,26 @@ Every list and table follows one shared contract:
 
 ## Permission matrix ↔ database agreement (S-21)
 
-`src/lib/permissions.ts` is the single UI source for PRD §3. The
+`src/lib/permissions.ts` is the single UI source for the role rules. The
 database (row-level security) is the source of truth; this table maps
 every action name to the SQL test that proves the database agrees —
-sections of `supabase/tests/0002_rls_membership.sql`, plus
-`0002c_membership_management.sql` (S-25) for the membership-management
-rows. Fixture roles: Olivia = Owner, Eli = Editor, Vic = Viewer, Zed =
+sections of `supabase/tests/bahikhata_consolidated_tests.sql`: §03 and, for
+membership management, §05. Fixture roles: Olivia = Owner, Eli = Editor, Vic = Viewer, Zed =
 outsider.
 
-| UI action (`permissionMatrix` key) | Owner | Editor | Viewer | SQL test assertion(s) in `0002_rls_membership.sql` |
+| UI action (`permissionMatrix` key) | Owner | Editor | Viewer | SQL test assertion(s) |
 | ---------------------------------- | ----- | ------ | ------ | -------------------------------------------------- |
-| `view` | ✅ | ✅ | ✅ | §4 "Olivia/Eli/Vic reads Acme customers" (1 row each); "Zed reads zero customers" |
-| `export` | ✅ | ✅ | ✅ | Same SELECT policies as `view` — §4 counts prove every role reads the rows they export |
-| `manageCustomers` | ✅ | ✅ | ❌ | §5 "Vic cannot insert a customer" / "Vic cannot update a customer"; §6 "Eli inserted a customer" |
-| `archiveCustomers` | ✅ | ✅ | ❌ | §5 "Vic cannot update a customer" (archive is an update); §6 "Eli updated a customer" |
-| `deleteCustomer` | ✅ | ❌ | ❌ | §6 "Eli cannot permanently delete a customer"; §5 "Vic cannot delete a customer" |
-| `manageTransactions` | ✅ | ✅ | ❌ | §5 "Vic cannot insert a transaction" / "Vic cannot update a transaction"; §6 "Eli inserted a transaction" |
-| `importTransactions` | ✅ | ✅ | ❌ | Same insert policy as `manageTransactions` (a batch is many inserts) — §6 "Eli inserted a transaction" |
-| `manageBusiness` | ✅ | ❌ | ❌ | §6 "Eli cannot update the business details" (added in S-21); §7 "Olivia updated the business" |
-| `manageMembers` | ✅ | ❌ | ❌ | 0002 §6 "Eli cannot change a member role" / "Eli cannot remove a member" / "Eli cannot insert an invitation" (S-21); 0002c §3 owner changes a role, owner row protected (no promote-to-owner, no remove) (S-25) |
-| `deleteBusiness` | ✅ | ❌ | ❌ | §6 "Eli cannot delete the business"; §10 "Olivia deleted the business" |
-| `leaveBusiness` | ❌ | ✅ | ✅ | 0002 §7 "Olivia cannot leave her own business" (owner must delete instead); 0002c §5 a member leaves and loses access (S-25) |
+| `view` | ✅ | ✅ | ✅ | §03.2 "Olivia/Eli/Vic reads Acme customers" (1 row each); "Zed reads zero customers" |
+| `export` | ✅ | ✅ | ✅ | Same SELECT policies as `view` — §03.2 counts prove every role reads the rows they export |
+| `manageCustomers` | ✅ | ✅ | ❌ | §03.3 "Vic cannot insert a customer" / "Vic cannot update a customer"; §03.4 "Eli inserted a customer" |
+| `archiveCustomers` | ✅ | ✅ | ❌ | §03.3 "Vic cannot update a customer" (archive is an update); §03.4 "Eli updated a customer" |
+| `deleteCustomer` | ✅ | ❌ | ❌ | §03.4 "Eli cannot permanently delete a customer"; §03.3 "Vic cannot delete a customer" |
+| `manageTransactions` | ✅ | ✅ | ❌ | §03.3 "Vic cannot insert a transaction" / "Vic cannot update a transaction"; §03.4 "Eli inserted a transaction" |
+| `importTransactions` | ✅ | ✅ | ❌ | Same insert policy as `manageTransactions` (a batch is many inserts) — §03.4 "Eli inserted a transaction" |
+| `manageBusiness` | ✅ | ❌ | ❌ | §03.4 "Eli cannot update the business details" (added in S-21); §03.5 "Olivia updated the business" |
+| `manageMembers` | ✅ | ❌ | ❌ | §03.4 "Eli cannot change a member role" / "Eli cannot remove a member" / "Eli cannot insert an invitation" (S-21); §05 owner changes a role, owner row protected (no promote-to-owner, no remove) (S-25) |
+| `deleteBusiness` | ✅ | ❌ | ❌ | §03.4 "Eli cannot delete the business"; §03.8 "Olivia deleted the business" |
+| `leaveBusiness` | ❌ | ✅ | ✅ | §03.5 "Olivia cannot leave her own business" (owner must delete instead); §05 a member leaves and loses access (S-25) |
 | `exportDeletionLog` | ✅ | ❌ | ❌ | §21 export_deletion_log: owner reads; editor/viewer/outsider refused |
 | `purgeDeletionLog` | ✅ | ❌ | ❌ | §21 purge_deletion_log: owner cleans up; editor/viewer/outsider refused (42501) |
 | `transferOwnership` | ✅ | ❌ | ❌ | §22 transfer_ownership: owner transfers; editor/viewer/outsider refused (42501) |
@@ -183,13 +182,13 @@ Two guard rails keep the two layers honest:
   The UI hiding a control is experience, never security.
 
 
-## Tooltips & IconButton (PRD v3.2 U-01, D-32)
+## Tooltips & IconButton
 1. **Single Tooltip primitive:** Wrapped `@base-ui/react/tooltip`, styled with `bg-popover border border-border text-xs rounded px-2 py-1`.
 2. **IconButton:** Standard icon-only button control. Requires `label` (or `ariaLabel`), renders Lucide icon, auto-wraps in `Tooltip`. Touch hit target is expanded to 44px on coarse pointers via `.touch-target`.
 3. **Disabled state with reason:** When disabled, `disabledReason` displays in the tooltip as `"{label}: {disabledReason}"`. The button renders an accessible focusable wrapper with `aria-label` describing the reason.
 4. **Touch suppression:** Tooltips never open on tap/touch (`pointer: coarse`); clicking or tapping activates the control directly without lingering tooltip artifacts. Enforced by `src/test/iconButtonGuard.test.tsx`.
 
-## Bulk Selection & Actions (PRD v3.2 S-75, B-13)
+## Bulk Selection & Actions
 1. **Selection contract:**
    - Desktop and mobile: Checkboxes appear on selectable rows/cards.
    - Header checkbox toggles all visible rows on current page, with indeterminate state for partial selection.
@@ -203,19 +202,19 @@ Two guard rails keep the two layers honest:
 3. **BulkConfirmDialog:**
    - Dialog listing up to 5 affected items plus "and n more".
    - Shows summary totals (e.g. sum of charged and paid amounts for transactions).
-   - Explains recoverability (archived/voided can be undone; permanently deleted can be restored within 30 days).
+   - Explains recoverability (archived/voided can be undone; deleted items go to Recently deleted and can be restored from there).
    - Destructive permanent deletes require typing uppercase `DELETE {n}` before confirming.
    - Provides a 10-second Undo toast on completion.
 4. **Batch limits:** Backend caps operations to 100 items per call with atomic all-or-nothing rollback on any row error.
 
-## Transaction Revision History (PRD v3.2 S-72, B-08)
+## Transaction Revision History
 1. **Audit trail:** Any edit, void, or restore to a transaction is recorded in `transaction_revisions` via database trigger.
 2. **History section:** Displayed on `TransactionDetailPage` below the details card for all members (Viewers included).
 3. **Changes formatting:** Each revision displays actor name, timestamp, and field-level differences (amount, note, occurred date, status).
 4. **Edited badge:** In tables and lists, the `EditedBadge` displays a pencil icon and links directly to `#history` on the detail page.
 5. **History start notice:** Revisions are tracked starting from the v3.2 database installation date.
 
-## Ownership Transfer (PRD v3.2 S-74, B-14)
+## Ownership Transfer
 1. **Owner-only atomic transfer:** Executed via `transfer_ownership(p_business_id, p_new_owner)` RPC.
 2. **Make owner dialog:**
    - Opened from member row menu on Members page for business Owner.
@@ -223,7 +222,7 @@ Two guard rails keep the two layers honest:
    - Requires typing the exact business name to enable confirmation.
    - Refreshes app permissions and navigates safely upon completion.
 
-## Deletion Log Export & Purge (PRD v3.2 S-73, B-12)
+## Deletion Log Export & Purge
 1. **Clean up dialog:**
    - Owner-only operation on Recently Deleted page.
    - Floor of 30 days: items deleted within the last 30 days can never be purged.
@@ -238,8 +237,6 @@ Two guard rails keep the two layers honest:
 - Drawer width and sidebar content width agree; short navigation panels scroll and respect safe areas.
 - Activity grouping uses the measured chart width. View entries opens the last valid selected bar's inclusive calendar dates, clamped to the plotted range for partial periods. Cleared hover indices must not select the first bar.
 - Transactions custom dates represent local calendar days, with an exclusive query end at the next local midnight.
-
-Implementation evidence and manual verification limits: [MOBILE-DASHBOARD-REVIEW.md](MOBILE-DASHBOARD-REVIEW.md).
 
 ## Archived customers (v3.2.1 P-09)
 

@@ -51,7 +51,6 @@ vi.mock("@/features/customers/api", () => ({
 // useAllCustomerBalances.
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
   queryTransactions: vi.fn(async () => ({ rows: [], total: 0 })),
   transactionRollup: vi.fn(async () => []),
@@ -468,6 +467,25 @@ describe("S-28 customers list", () => {
     expect(screen.getByTestId("location").textContent).toBe(
       paths.customerDetail("b1", "c2"),
     );
+  });
+
+  it("asks before a bulk delete without promising permanence or a time limit", async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Asha" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Delete 1 customer?" }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "They go to Recently deleted. You can restore them from there.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/permanently|30 days/);
   });
 
   it("gives a Viewer no write actions and hides the create actions", async () => {

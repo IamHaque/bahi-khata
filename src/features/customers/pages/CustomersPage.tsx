@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Archive, Download, Pencil, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
 import { RowActions, type RowAction } from "@/components/app/RowActions";
@@ -10,6 +10,7 @@ import { paths } from "@/lib/paths";
 import { cn } from "@/lib/utils";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { usePageSize } from "@/hooks/usePageSize";
+import { useUpdateParams } from "@/hooks/useUpdateParams";
 import { usePermissions } from "@/features/business/hooks";
 import {
   useBulkDeleteCustomers,
@@ -17,7 +18,7 @@ import {
   useCustomerList,
   useSetCustomerArchived,
 } from "@/features/customers/hooks";
-import { useBulkRestoreDeleted } from "@/features/deleted-items/hooks";
+import { useDeletedToast } from "@/features/deleted-items/hooks";
 import { BulkActionBar } from "@/components/app/BulkActionBar";
 import { BulkConfirmDialog } from "@/components/app/BulkConfirmDialog";
 import { useAllCustomerBalances } from "@/features/transactions/hooks";
@@ -225,29 +226,9 @@ export function CustomersPage() {
 
   const bulkArchive = useBulkSetCustomersArchived(businessId);
   const bulkDelete = useBulkDeleteCustomers(businessId);
-  const bulkRestore = useBulkRestoreDeleted(businessId);
+  const showDeletedToast = useDeletedToast(businessId);
 
-  const updateParams = useCallback(
-    (
-      patch: Record<string, string | null>,
-      options?: { replace?: boolean },
-    ) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          for (const [key, value] of Object.entries(patch)) {
-            if (value === null || value === "") next.delete(key);
-            else next.set(key, value);
-          }
-          // Any change that is not itself a page change restarts at page 1.
-          if (!("page" in patch)) next.delete("page");
-          return next;
-        },
-        { replace: options?.replace ?? false },
-      );
-    },
-    [setSearchParams],
-  );
+  const updateParams = useUpdateParams(setSearchParams);
 
   const params: CustomerListParams = useMemo(
     () => ({ search: q, status, sort, dir, page, pageSize }),
@@ -310,25 +291,8 @@ export function CustomersPage() {
     try {
       const result = await bulkDelete.mutateAsync({ ids: selectedIds });
       setBulkDeleteDialogOpen(false);
-      const deletedCount = result.count;
-      const logIds = result.log_ids;
       setSelectedIds([]);
-      toast.success(`Deleted ${deletedCount} ${deletedCount === 1 ? "customer" : "customers"}`, {
-        duration: 10000,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            bulkRestore.mutate(logIds, {
-              onSuccess: (cnt) => {
-                toast.success(`Restored ${cnt} items`);
-              },
-              onError: (err) => {
-                toast.error(toAppError(err).message);
-              },
-            });
-          },
-        },
-      });
+      showDeletedToast(result, "customer");
     } catch (err) {
       toast.error(toAppError(err).message);
     }
@@ -668,10 +632,9 @@ export function CustomersPage() {
       <BulkConfirmDialog
         open={bulkDeleteDialogOpen}
         onOpenChange={setBulkDeleteDialogOpen}
-        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"} permanently?`}
+        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"}?`}
         description="This will delete the selected customers and all their transaction history."
         items={selectedRows.map((r) => r.name)}
-        recoveryNotice="They go to Recently deleted. You can restore them from there within 30 days."
         confirmLabel={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"}`}
         tone="destructive"
         requireTypedConfirmation={true}

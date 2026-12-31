@@ -5,7 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { renderApp } from "@/test/app-render";
-import { Can } from "@/components/app/Can";
 import { useUpdateBusiness } from "@/features/business/hooks";
 import { toAppError } from "@/lib/AppError";
 import { routePatterns, paths } from "@/lib/paths";
@@ -54,78 +53,6 @@ beforeEach(() => {
     ],
     invitations: [],
   }));
-});
-
-/** The Can wrapper plus a guarded button, inside a business URL. */
-function Probe() {
-  return (
-    <div>
-      <Can action="manageCustomers">
-        <button type="button">Add customer</button>
-      </Can>
-      <Can action="deleteBusiness" mode="disable">
-        <button type="button">Delete business</button>
-      </Can>
-    </div>
-  );
-}
-
-function renderProbe() {
-  return renderApp(
-    <Routes>
-      <Route path={routePatterns.business} element={<Probe />} />
-    </Routes>,
-    { session, route: paths.business("b1") },
-  );
-}
-
-describe("S-21 Can component", () => {
-  it("shows every action to the owner", async () => {
-    roleState.role = "owner";
-
-    renderProbe();
-
-    expect(await screen.findByRole("button", { name: "Add customer" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Delete business" }),
-    ).toBeTruthy();
-    expect(screen.queryByTitle("View-only access")).toBeNull();
-  });
-
-  it("shows what an editor may do and hides the rest", async () => {
-    roleState.role = "editor";
-
-    renderProbe();
-
-    expect(await screen.findByRole("button", { name: "Add customer" })).toBeTruthy();
-    // hide mode: nothing at all; disable mode: still visible, inert.
-    expect(screen.queryByRole("button", { name: "Delete business" })).toBeTruthy();
-  });
-
-  it("hides write actions from a viewer by default", async () => {
-    roleState.role = "viewer";
-
-    renderProbe();
-
-    await screen.findByRole("button", { name: "Delete business" });
-    expect(screen.queryByRole("button", { name: "Add customer" })).toBeNull();
-  });
-
-  it("disables with the 'View-only access' tooltip when asked", async () => {
-    roleState.role = "viewer";
-
-    const user = userEvent.setup();
-    renderProbe();
-
-    const wrapper = await screen.findByTitle("View-only access");
-    const button = screen.getByRole("button", { name: "Delete business" });
-    expect(wrapper.getAttribute("aria-disabled")).toBe("true");
-    expect(button.closest("[aria-disabled]")).toBe(wrapper);
-
-    // The button is inert: the click never reaches it.
-    await user.click(button);
-    expect(businessApi.updateBusiness).not.toHaveBeenCalled();
-  });
 });
 
 /** A mutation probe: the guard should reject before any network call. */

@@ -19,47 +19,23 @@ vi.mock("@/lib/supabase", () => ({
 }));
 
 describe("App route splitting (S-48)", () => {
-  // The build's chunk names are verified by `npm run build && npm run
+  // The build's chunks are checked by `npm run build && npm run
   // audit:bundle` (and CI's bundle guard). Here we pin the source shape
-  // that produces them: every page lazy, every route chunk named.
+  // that produces them: every page lazy.
   const source = readFileSync("src/App.tsx", "utf8");
 
   it("lazy-loads every page (none imported statically)", () => {
     const lazyCalls = source.match(/lazy\(/g) ?? [];
-    // 15 pages at the time of writing. The PRD card says 12; grep wins,
-    // and S-56 added Recently Deleted as the 15th lazy chunk.
-    expect(lazyCalls).toHaveLength(15);
+    // Every page, the dev gallery and the not-found page.
+    expect(lazyCalls).toHaveLength(16);
     // No static page imports survive: nothing matches the old pattern.
     expect(source).not.toMatch(/import \{ (LoginPage|DashboardPage|CustomersPage) \}/);
   });
 
   it("preloads the login chunk through the same import as its route", () => {
-    expect(source.match(/import\( "@\/pages\/Login"\)/g)).toHaveLength(1);
+    expect(source.match(/import\( "@\/features\/auth\/pages\/LoginPage"\)/g)).toHaveLength(1);
     expect(source).toContain("<ProtectedRoute preload={loadLogin} />");
     expect(source).toMatch(/lazy\(\(\) =>\s+loadLogin\(\)/);
-  });
-
-  it("names each route chunk in vite.config.ts so bundle reports stay readable", () => {
-    // Rollup ignores webpackChunkName; stable route names come from the
-    // manualChunks map in vite.config.ts (verified below against dist/).
-    const viteConfig = readFileSync("vite.config.ts", "utf8");
-    const namedChunks = [
-      "login",
-      "onboarding",
-      "businesses",
-      "business-settings",
-      "members",
-      "customers",
-      "customer-detail",
-      "transactions",
-      "transaction-detail",
-      "dashboard",
-      // v3 (S-56): the owner's trash page.
-      "recently-deleted",
-    ];
-    for (const name of namedChunks) {
-      expect(viteConfig).toContain(`"${name}"`);
-    }
   });
 
   it("renders the login route across the Suspense boundary without an uncaught error", async () => {
@@ -72,6 +48,26 @@ describe("App route splitting (S-48)", () => {
       name: /Continue with Google/,
     });
     expect(button).toBeTruthy();
+  }, 15000);
+});
+
+describe("unknown address", () => {
+  it("shows the not-found page with a way back, and its own tab title", async () => {
+    const { default: App } = await import("@/App");
+    window.history.pushState({}, "", "/nope");
+    const { unmount } = render(<App />);
+
+    expect(
+      await screen.findByRole("heading", { name: "Page not found" }),
+    ).toBeTruthy();
+    expect(screen.getByText("This page does not exist.")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Go to the app" }).getAttribute("href"),
+    ).toBe("/");
+    expect(document.title).toBe("Page not found · BahiKhata");
+
+    unmount();
+    expect(document.title).toBe("BahiKhata");
   }, 15000);
 });
 

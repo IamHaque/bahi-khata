@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { toAppError } from "@/lib/AppError";
 import { deletionLogKeys } from "@/lib/queryKeys";
 import { usePermissions } from "@/features/business/hooks";
 import {
@@ -62,6 +64,29 @@ export function useBulkRestoreDeleted(businessId: string) {
       queryClient.invalidateQueries({ queryKey: deletionLogKeys.all(businessId) });
     },
   });
+}
+
+/** The bulk delete toast, with an Undo that restores what was just deleted. */
+export function useDeletedToast(businessId: string) {
+  const bulkRestore = useBulkRestoreDeleted(businessId);
+  return (result: { count: number; log_ids: string[] }, noun: string) => {
+    toast.success(`Deleted ${result.count} ${result.count === 1 ? noun : `${noun}s`}`, {
+      duration: 10000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          bulkRestore.mutate(result.log_ids, {
+            onSuccess: (count) => {
+              toast.success(`Restored ${count} items`);
+            },
+            onError: (err) => {
+              toast.error(toAppError(err).message);
+            },
+          });
+        },
+      },
+    });
+  };
 }
 
 export function useLastPurge(businessId: string) {

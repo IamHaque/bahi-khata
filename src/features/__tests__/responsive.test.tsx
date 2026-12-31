@@ -52,7 +52,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(),
   queryTransactions: vi.fn(),
   transactionRollup: vi.fn(),

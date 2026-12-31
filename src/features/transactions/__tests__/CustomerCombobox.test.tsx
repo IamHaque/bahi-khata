@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { renderApp } from "@/test/app-render";
 import { expectNoSeriousViolations } from "@/test/a11y";
-import { CustomerCombobox } from "../CustomerCombobox";
+import { CustomerCombobox } from "../components/CustomerCombobox";
 import { paths, routePatterns } from "@/lib/paths";
 
 const api = vi.hoisted(() => ({ queryCustomers: vi.fn(), getCustomer: vi.fn() }));

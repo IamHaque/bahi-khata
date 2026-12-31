@@ -10,7 +10,6 @@ import {
   bulkDeleteTransactions,
   bulkSetTransactionsVoided,
   createTransaction,
-  createTransactionsBatch,
   currentTimeZone,
   deleteTransaction,
   getAllCustomerBalances,
@@ -135,19 +134,6 @@ export function useCreateTransaction(businessId: string) {
       // S-21: a known viewer fails here, before the network.
       assertCan("manageTransactions");
       return createTransaction(input, businessId);
-    },
-    onSuccess: invalidate,
-  });
-}
-
-export function useCreateTransactionsBatch(businessId: string) {
-  const invalidate = useTransactionInvalidation(businessId);
-  const { assertCan } = usePermissions();
-  return useMutation({
-    mutationFn: (transactions: Parameters<typeof createTransactionsBatch>[0]) => {
-      // S-21: a known viewer fails here, before the network.
-      assertCan("manageTransactions");
-      return createTransactionsBatch(transactions, businessId);
     },
     onSuccess: invalidate,
   });

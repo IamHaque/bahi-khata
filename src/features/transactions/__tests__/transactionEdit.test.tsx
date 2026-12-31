@@ -28,7 +28,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(async () => ({})),
   queryTransactions: vi.fn(async () => ({ rows: [], total: 0 })),
   transactionRollup: vi.fn(async () => []),
@@ -83,7 +82,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: transactionsApi.createTransaction,
-  createTransactionsBatch: transactionsApi.createTransactionsBatch,
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
   queryTransactions: transactionsApi.queryTransactions,
   transactionRollup: transactionsApi.transactionRollup,

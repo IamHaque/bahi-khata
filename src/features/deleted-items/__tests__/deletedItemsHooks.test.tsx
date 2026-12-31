@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
+import { Toaster } from "sonner";
 import { renderApp } from "@/test/app-render";
 import { useDeleteTransaction, useTransactionList } from "@/features/transactions/hooks";
-import { useDeletionLog, useRestoreDeleted } from "../hooks";
+import { useDeletedToast, useDeletionLog, useRestoreDeleted } from "../hooks";
 import { AppError } from "@/lib/AppError";
 import type { Memberships } from "@/features/business/api";
 import type { TransactionListParams } from "@/features/transactions/api";
@@ -17,7 +18,6 @@ import type { TransactionListParams } from "@/features/transactions/api";
 const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   currentTimeZone: vi.fn(() => "Asia/Dhaka"),
   deleteTransaction: vi.fn(),
   getAllCustomerBalances: vi.fn(async () => ({})),
@@ -34,6 +34,7 @@ const transactionsApi = vi.hoisted(() => ({
 const deletedApi = vi.hoisted(() => ({
   listDeletionLog: vi.fn(),
   restoreDeleted: vi.fn(),
+  bulkRestoreDeleted: vi.fn(),
 }));
 
 vi.mock("@/features/business/api", () => ({
@@ -80,6 +81,18 @@ function Probe() {
       </button>
       <button onClick={() => restore.mutate("log-1")}>restore</button>
     </div>
+  );
+}
+
+function ToastProbe() {
+  const showDeleted = useDeletedToast("b1");
+  return (
+    <>
+      <button onClick={() => showDeleted({ count: 2, log_ids: ["a", "b"] }, "customer")}>
+        bulk delete
+      </button>
+      <Toaster />
+    </>
   );
 }
 
@@ -188,5 +201,24 @@ describe("deleted-items hooks (S-52)", () => {
       expect(screen.getByText("restore-error: forbidden")).toBeTruthy(),
     );
     expect(deletedApi.restoreDeleted).not.toHaveBeenCalled();
+  });
+
+  it("the bulk delete toast counts the nouns and Undo restores those log ids", async () => {
+    businessApi.getMemberships.mockImplementation(async () =>
+      membershipsFor("owner"),
+    );
+    deletedApi.bulkRestoreDeleted.mockResolvedValue(2);
+
+    renderApp(<ToastProbe />, { session });
+    await userEvent.click(screen.getByRole("button", { name: "bulk delete" }));
+
+    expect(await screen.findByText("Deleted 2 customers")).toBeTruthy();
+    // fireEvent: sonner captures the pointer on press, which jsdom lacks.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() =>
+      expect(deletedApi.bulkRestoreDeleted).toHaveBeenCalledWith(["a", "b"]),
+    );
+    expect(await screen.findByText("Restored 2 items")).toBeTruthy();
   });
 });

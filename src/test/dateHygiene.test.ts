@@ -16,13 +16,14 @@ function walk(dir: string): string[] {
   return files;
 }
 
-const scannedDirs = ["pages", "components"];
+const scannedDirs = ["features", "components"];
 
 describe("date formatting hygiene", () => {
-  it("components and pages use only lib/format for dates", () => {
+  it("components and features use only lib/format for dates", () => {
     const offenders: string[] = [];
     for (const dir of scannedDirs) {
       for (const file of walk(path.resolve(__dirname, "..", dir))) {
+        if (file.includes("__tests__")) continue;
         const content = readFileSync(file, "utf8");
         if (
           content.includes("toLocaleDateString(") ||

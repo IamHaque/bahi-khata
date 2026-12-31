@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { renderApp } from "@/test/app-render";
 import { TransactionsPage } from "@/features/transactions/pages/TransactionsPage";
 import { CustomerDetailPage } from "@/features/customers/pages/CustomerDetailPage";
-import { TransactionDetailPage } from "@/pages/TransactionDetailPage";
+import { TransactionDetailPage } from "@/features/transactions/pages/TransactionDetailPage";
 import { AppError } from "@/lib/AppError";
 import { customerKeys } from "@/lib/queryKeys";
 import type { Memberships } from "@/features/business/api";
@@ -32,7 +32,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   currentTimeZone: vi.fn(() => "UTC"),
   deleteTransaction: vi.fn(),
   getAllCustomerBalances: vi.fn(async (): Promise<Record<string, number>> => ({})),

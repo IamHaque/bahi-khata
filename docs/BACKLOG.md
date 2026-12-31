@@ -38,7 +38,7 @@ post-v3.1 pass. B-01, B-04, B-06 and B-09 are done and kept as history.
 | B-30 | Preserve international phone numbers in CSV | Final v3.2.1 review: the text formula guard prefixes phone numbers beginning with `+` with an apostrophe, visible in spreadsheets. | **Done in v3.3.0:** a plain phone number starting with `+` is exported without the apostrophe. The remaining limit is B-34. |
 | B-31 | One payment-history error notice above the chase list | Final v3.2.1 review: every row repeats "Payment history unavailable" beside a single Retry button. | **Done in v3.3.0:** the notice appears once, beside Retry. |
 | B-32 | Scope P-09 SQL fixture deletion | Final v3.2.1 review: P-09 uses `delete from public.transactions;` to build its fixtures. | **Done in v3.3.0:** the SQL tests delete only their own fixture rows. |
-| B-33 | Close browser audit measurement gaps | [V-18 in PROGRESS.md](PROGRESS.md#p-00-responsive-baseline-result): three legacy history/deletion-log requests receive empty fixtures; dialog focus restoration is checked synthetically only. | **Open.** Since v3.3.0 the audit answers every request and fails on an unmatched one. Still unchecked: focus returning after a dialog on real devices, and real server replies. Both need B-15 and the staging Supabase project in [Operations](#operations). |
+| B-33 | Close browser audit measurement gaps | V-18: three legacy history/deletion-log requests receive empty fixtures; dialog focus restoration is checked synthetically only. | **Open.** Since v3.3.0 the audit answers every request and fails on an unmatched one. Still unchecked: focus returning after a dialog on real devices, and real server replies. Both need B-15 and the staging Supabase project in [Operations](#operations). |
 | B-34 | Formula guard for hyphenated phone numbers | v3.3.0 | **Open.** A number such as `+880-1711-000000` is exported without the guard, so a spreadsheet may read it as subtraction. |
 
 ## Next minor release candidates
@@ -52,7 +52,7 @@ Candidates for the owner to confirm, not commitments. None of these went into v3
 
 ## Mobile/dashboard review follow-ups
 
-All nine findings are fixed in v3.2.1: customer clearing `0107b1d`, amount validation `43ec7fe`, picker errors `fe20735`, mobile words `8d8840d`, payment history and owes link `341bc59`, server search `8c43309`, inline selection `b176206`, and README migration instructions `afdbed1`. Individual findings retain their original text and fix references in [MOBILE-DASHBOARD-REVIEW.md](MOBILE-DASHBOARD-REVIEW.md).
+All nine findings are fixed in v3.2.1: customer clearing `0107b1d`, amount validation `43ec7fe`, picker errors `fe20735`, mobile words `8d8840d`, payment history and owes link `341bc59`, server search `8c43309`, inline selection `b176206`, and README migration instructions `afdbed1`.
 
 ## Operations
 

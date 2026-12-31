@@ -80,7 +80,6 @@ const customersApi = vi.hoisted(() => ({
 }));
 const transactionsApi = vi.hoisted(() => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(),
   queryTransactions: vi.fn(),
   transactionRollup: vi.fn(),
@@ -133,7 +132,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: transactionsApi.createTransaction,
-  createTransactionsBatch: transactionsApi.createTransactionsBatch,
   currentTimeZone: () => "UTC",
   deleteTransaction: vi.fn(),
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,

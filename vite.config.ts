@@ -13,37 +13,15 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // S-48 - split stable vendor groups out of the entry chunk, and
-        // give each lazily loaded page the name of its route so bundle
-        // reports stay readable (Rollup ignores webpackChunkName).
+        // S-48 - split stable vendor groups out of the entry chunk. Pages
+        // are left to Rollup: a named page chunk pulls its shared
+        // dependencies in with it.
         manualChunks(id) {
-          if (id.includes("node_modules")) {
-            if (id.includes("react-router")) return "react-router";
-            if (id.includes("@supabase")) return "supabase";
-            if (id.includes("@tanstack")) return "react-query";
-            if (id.includes("zod")) return "zod";
-            return undefined;
-          }
-          const routeChunks: Array<[string, string]> = [
-            ["pages/Login", "login"],
-            ["CreateBusinessPage", "onboarding"],
-            ["pages/BusinessesPage", "businesses"],
-            ["pages/SettingsPage", "business-settings"],
-            ["pages/MembersPage", "members"],
-            ["pages/CustomersPage", "customers"],
-            ["CustomerDetailPage", "customer-detail"],
-            ["pages/TransactionsPage", "transactions"],
-            ["TransactionDetailPage", "transaction-detail"],
-            ["pages/DashboardPage", "dashboard"],
-            ["pages/ImportPage", "import"],
-            ["pages/StatementPage", "statement"],
-            ["LandingResolver", "landing"],
-            ["dev/UiGallery", "ui-gallery"],
-            ["DeletedItemsPage", "recently-deleted"],
-          ];
-          for (const [needle, name] of routeChunks) {
-            if (id.includes(needle)) return name;
-          }
+          if (!id.includes("node_modules")) return undefined;
+          if (id.includes("react-router")) return "react-router";
+          if (id.includes("@supabase")) return "supabase";
+          if (id.includes("@tanstack")) return "react-query";
+          if (id.includes("zod")) return "zod";
           return undefined;
         },
       },

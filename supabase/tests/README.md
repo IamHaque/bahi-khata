@@ -65,37 +65,33 @@ new rules would refuse to have written again.
 
 ## Sections (25)
 
-| # | Section | Origin |
-| --- | --- | --- |
-| 01 | Schema contract | new |
-| 02 | Foundation triggers, constraints, `create_business()` | new (0001) |
-| 03 | Membership RLS | was `0002_rls_membership` |
-| 04 | `my_invitations()` | was `0002b_my_invitations` |
-| 05 | Membership management | was `0002c_membership_management` |
-| 06 | `business_exists()` | was `0003b_business_exists` |
-| 07 | Archive / restore / permanent delete of customers | was `0004_archive_delete_customers` |
-| 08 | Void with reason / `restore_transaction()` | was `0005_void_restore` |
-| 09 | `customer_ledger()` running balance | was `0006_customer_ledger` |
-| 10 | `transaction_rollup()` | was `0006b_transaction_rollup` (+ new) |
-| 11 | `daily_activity()` | was `0007_daily_activity` |
-| 12 | `import_history()` | was `0008_import_history` |
-| 13 | `customer_balances` view + embed relationship | new (0009, 0010) |
-| 14 | Hardening: function privileges, `business_id` immutability | new |
-| 15 | `delete_transaction()` + deletion log | new (v3) |
-| 16 | Delete a customer + restore deleted items | new (v3) |
-| 17 | Actor stamping (audit integrity) | new (v3) |
-| 18 | `last_activity_at` + timezone-aware dashboard | new (v3) |
-| 19 | `last_payment_at` (Who to chase) | new (v3.1) |
-| 20 | Transaction revision history (S-72) | new (v3.2) |
-| 21 | Deletion log export and purge (S-73) | new (v3.2) |
-| 22 | Ownership transfer (S-74) | new (v3.2) |
-| 23 | Bulk select and act (S-75) | new (v3.2) |
-| 24 | Ledger rules in the database and the import (`20270101000000`) | new (v3.3) |
-| 25 | Every v3.2 function runs | new (v3.2) |
-
-The ten per-migration files these replaced are archived in
-`supabase/tests_archive/` (the migrations themselves live in
-`supabase/migrations_archive/`).
+| # | Section |
+| --- | --- |
+| 01 | Schema contract |
+| 02 | Foundation triggers, constraints, `create_business()` |
+| 03 | Membership RLS |
+| 04 | `my_invitations()` |
+| 05 | Membership management |
+| 06 | `business_exists()` |
+| 07 | Archive / restore / permanent delete of customers |
+| 08 | Void with reason / `restore_transaction()` |
+| 09 | `customer_ledger()` running balance |
+| 10 | `transaction_rollup()` |
+| 11 | `daily_activity()` |
+| 12 | `import_history()` |
+| 13 | `customer_balances` view + embed relationship |
+| 14 | Hardening: function privileges, `business_id` immutability |
+| 15 | `delete_transaction()` + deletion log |
+| 16 | Delete a customer + restore deleted items |
+| 17 | Actor stamping (audit integrity) |
+| 18 | `last_activity_at` + timezone-aware dashboard |
+| 19 | `last_payment_at` (Who to chase) |
+| 20 | Transaction revision history (S-72) |
+| 21 | Deletion log export and purge (S-73) |
+| 22 | Ownership transfer (S-74) |
+| 23 | Bulk select and act (S-75) |
+| 24 | Ledger rules in the database and the import (`20270101000000`) |
+| 25 | Every v3.2 function runs |
 
 ## Adding tests
 

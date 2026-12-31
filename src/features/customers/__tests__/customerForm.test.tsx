@@ -46,7 +46,6 @@ vi.mock("@/features/customers/api", () => ({
 }));
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: transactionsApi.getAllCustomerBalances,
   queryTransactions: vi.fn(async () => ({ rows: [], total: 0 })),
   transactionRollup: vi.fn(async () => []),

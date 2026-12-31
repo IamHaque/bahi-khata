@@ -57,7 +57,6 @@ vi.mock("@/features/customers/api", () => ({
 // The page's hooks import the full transactions api surface.
 vi.mock("@/features/transactions/api", () => ({
   createTransaction: vi.fn(),
-  createTransactionsBatch: vi.fn(),
   getAllCustomerBalances: vi.fn(async () => ({})),
   queryTransactions: vi.fn(async () => ({ rows: [], total: 0 })),
   transactionRollup: vi.fn(async () => []),
