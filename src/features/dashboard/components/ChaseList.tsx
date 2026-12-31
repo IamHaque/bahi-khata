@@ -99,7 +99,7 @@ export function ChaseList({
                   sub={`${sub}${phoneNote}`}
                   trailing={
                     // Narrow screens: a second line, so the name keeps the row's width.
-                    <div className="contents max-sm:col-start-2 max-sm:flex max-sm:items-center max-sm:gap-2.5">
+                    <div className="contents max-sm:col-start-2 max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2.5">
                       <AgeFlag days={days} />
                       {number && (
                         // z-10 keeps it above the name link's full-row touch overlay.
