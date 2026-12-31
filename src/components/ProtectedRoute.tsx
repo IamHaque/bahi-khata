@@ -1,10 +1,17 @@
+import { useEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { paths } from "@/lib/paths";
 
-export function ProtectedRoute() {
+export function ProtectedRoute({ preload }: { preload?: () => Promise<unknown> }) {
   const { session, loading } = useAuth();
   const location = useLocation();
+
+  // Runs only while signed in. A failed preload is ignored: the route
+  // that needs the code asks for it again.
+  useEffect(() => {
+    if (session) preload?.().catch(() => {});
+  }, [session, preload]);
 
   if (loading) {
     return (

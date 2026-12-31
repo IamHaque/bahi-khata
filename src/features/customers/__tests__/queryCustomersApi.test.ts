@@ -148,6 +148,14 @@ describe("queryCustomers (S-53: last activity from the balance view)", () => {
     ]);
   });
 
+  it("sends a search holding an asterisk as a literal pattern (R24)", async () => {
+    state.resolveQueue = [[], null];
+    await queryCustomers("b1", { search: "a*b" });
+    expect(state.chains[0]!.find((c) => c.method === "or")!.args).toEqual([
+      String.raw`name.imatch."a\\*b",phone.imatch."a\\*b"`,
+    ]);
+  });
+
   it("breaks sort ties by id so paging is stable (R6)", async () => {
     state.resolveQueue = [[], null];
     await queryCustomers("b1");

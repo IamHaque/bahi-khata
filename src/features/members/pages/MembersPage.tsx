@@ -15,7 +15,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
-import { toastSuccess } from "@/lib/toast";
+import { toastSuccess, toastError } from "@/lib/toast";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { useBusiness, usePermissions } from "@/features/business/hooks";
 import {
@@ -186,8 +186,8 @@ export function MembersPage() {
     try {
       await revokeInvitation.mutateAsync(revoking.id);
       toastSuccess(`Invitation to ${revoking.email} revoked`);
-    } catch {
-      toast.error("Could not revoke the invitation. Try again.");
+    } catch (err) {
+      toastError("revoke the invitation", err);
     }
   };
 
@@ -200,8 +200,8 @@ export function MembersPage() {
       toastSuccess(
         `${displayName(member)} is now a ${roleLabel(newRole)}`,
       );
-    } catch {
-      toast.error("Could not change the role. Try again.");
+    } catch (err) {
+      toastError("change the role", err);
     }
   };
 
@@ -210,8 +210,8 @@ export function MembersPage() {
     try {
       await removeMember.mutateAsync(removing.userId);
       toastSuccess(`${displayName(removing)} was removed`);
-    } catch {
-      toast.error("Could not remove the member. Try again.");
+    } catch (err) {
+      toastError("remove the member", err);
     }
   };
 

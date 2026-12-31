@@ -40,7 +40,10 @@ export function ChaseList({
         Largest balances first. Flagged when nothing was paid for {CHASE_AFTER_DAYS} days.
       </p>
       {historyFailed && topDebtors.length > 0 && (
-        <Button type="button" variant="outline" className="mt-2" onClick={() => void history.refetch()}>Retry</Button>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <span className="text-sm text-muted-foreground">Payment history unavailable</span>
+          <Button type="button" variant="outline" onClick={() => void history.refetch()}>Retry</Button>
+        </div>
       )}
 
       {topDebtors.length === 0 ? (
@@ -54,7 +57,7 @@ export function ChaseList({
               const lastPaymentAt = payments[customer.id];
               const { sub, days } = historyReady && lastPaymentAt !== undefined
                 ? formatLastPaymentSub(lastPaymentAt)
-                : { sub: historyFailed ? "Payment history unavailable" : "—", days: null };
+                : { sub: "—", days: null };
 
               return (
                 <LeaderRow

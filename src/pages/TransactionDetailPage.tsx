@@ -24,6 +24,7 @@ import { formatDate, formatTime } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { TransactionHistory } from "@/features/transactions/components/TransactionHistory";
 import { toast } from "sonner";
+import { toastError } from "@/lib/toast";
 
 export function TransactionDetailPage() {
   const { transactionId } = useParams<{ transactionId: string }>();
@@ -190,10 +191,7 @@ export function TransactionDetailPage() {
                     { id: transaction.id },
                     {
                       onSuccess: () => toast.success("Transaction restored."),
-                      onError: () =>
-                        toast.error(
-                          "Could not restore the transaction. Try again.",
-                        ),
+                      onError: (err) => toastError("restore the transaction", err),
                     },
                   )
                 }

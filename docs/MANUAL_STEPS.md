@@ -7,14 +7,18 @@ and how to verify success.
 
 **Current state:** v3.2.2 is live. It is a client-only release
 (see "v3.2.2 client rollout" at the end). The database
-schema is the **seven-file v3.2 chain** described in section 0 below
-(consolidated baseline + two v3/v3.1 migrations + four v3.2 migrations).
+schema is the seven-file v3.2 chain (consolidated baseline + two v3/v3.1
+migrations + four v3.2 migrations).
 v3.2.1 and v3.2.2 are client-only; the database chain did not change.
+The current chain is the **eight-file v3.3 chain** described in section 0
+below: v3.3.0 adds `20270101000000_v33_integrity_and_import.sql` and is not
+rolled out yet; see "v3.3.0 rollout" at the end. Its client needs that
+migration.
 The pre-v3 chain (v1 baselines + `0001`-`0010`) is **archived** in
 `supabase/migrations_archive/` - those files were consolidated into
 `20261017000000_bahikhata_consolidated_schema.sql` and must not be
 replayed. For an upgrade from v3.1: apply the four v3.2 migrations in
-filename order. For a **new** project: apply all seven files in filename
+filename order. For a **new** project: apply all eight files in filename
 order (the "v3.2 database rollout" section near the end of this file has
 the full runbook, post-deploy checklist and rollback). Everything
 earlier in this document (the SYNC runbook and the per-story S-xx
@@ -23,7 +27,7 @@ sections) is **history** - the record of how earlier builds were applied
 
 ---
 
-## 0. How to apply migrations (v3.2 chain - current)
+## 0. How to apply migrations (v3.3 chain - current)
 
 Migrations live in `supabase/migrations/` and are applied in filename
 order on a fresh database. Apply the chain once; the four v3.2 files are verified as re-runnable after the full chain:
@@ -37,6 +41,7 @@ order on a fresh database. Apply the chain once; the four v3.2 files are verifie
 | `20261201000100_v32_deletion_log_purge.sql` | S-73 | `deletion_log_purges` audit table, `purge_deletion_log` RPC (30-day floor), `export_deletion_log` RPC |
 | `20261201000200_v32_ownership_transfer.sql` | S-74 | `ownership_transfers` audit table, atomic `transfer_ownership` RPC, updated `leave_business` |
 | `20261201000300_v32_bulk_actions.sql` | S-75 | 5 atomic bulk RPCs capped at 100 items (archive, void, delete txs/customers, restore deleted) |
+| `20270101000000_v33_integrity_and_import.sql` | v3.3.0 | `import_runs` and `import_entries`, database limits and guards, locked membership changes, two indexes |
 
 The archived pre-v3 files (`supabase/migrations_archive/`) are kept as
 history only - see the warning in the "v3 database rollout" section:
@@ -1480,3 +1485,35 @@ business.
 ### Rollback
 
 Redeploy the v3.2.1 client. There is nothing to undo in the database.
+
+## v3.3.0 rollout
+
+One new migration: `20270101000000_v33_integrity_and_import.sql`. The seven
+applied ones stay as they are. What changes for users is in
+[RELEASE-NOTES-v3.3.0.md](RELEASE-NOTES-v3.3.0.md).
+
+**Do not merge to `master` until steps 1-5 are done: merging deploys the client
+to Vercel production.**
+
+1. Take a backup of production. Restore it into a separate local database.
+2. Run `supabase/tests/v33_precheck.sql` **on that copy**. Counts above 0 do
+   not block the release, because old rows are left alone, except "businesses
+   whose owner row differs from owner_id": stop and look at that one first.
+3. Apply the new migration to the copy and check that it finishes. Building the
+   indexes briefly blocks writes, so choose a quiet moment for production.
+4. Apply it to production through the SQL editor, as in section 0. It is one
+   transaction: an error leaves nothing behind.
+5. With the old client still live, read only: open the dashboard, a ledger, an
+   entry's history and Transactions. Don't create test data in a real business.
+6. Deploy the new client by merging to `master`, then on the live site,
+   reading only, search Transactions for `*`: only entries with a real star
+   appear, with no error. The new client needs the migration, so never deploy
+   it first.
+
+### Rollback
+
+Put the v3.2.2 client back first; it works on the new database. If the database
+rules themselves cause trouble, write a new migration that puts back the earlier
+function bodies from the frozen files and drops the two new triggers. Leave
+`import_runs`, `import_entries` and the indexes; they are harmless. Restore the
+backup only if data was damaged, because that loses everything entered since.

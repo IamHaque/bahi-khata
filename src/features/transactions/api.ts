@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { toAppError } from "@/lib/AppError";
-import { ilikeContains } from "@/lib/search";
+import { searchCondition } from "@/lib/search";
 import { readAllPages } from "@/lib/readAllPages";
 import type {
   Transaction,
@@ -502,12 +502,11 @@ export async function queryTransactions(
       query = query.neq("status", "voided");
     }
     if (search) {
-      const pattern = ilikeContains(search);
       query = query
-        .or(`name.ilike.${pattern},phone.ilike.${pattern}`, {
+        .or(`${searchCondition("name", search)},${searchCondition("phone", search)}`, {
           referencedTable: "match",
         })
-        .or(`match.not.is.null,note.ilike.${pattern}`);
+        .or(`match.not.is.null,${searchCondition("note", search)}`);
     }
 
     const from = (params.page - 1) * params.pageSize;

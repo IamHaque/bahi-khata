@@ -260,7 +260,7 @@ $$;
 --   Source: NEW — no original file (covers the end state of migrations 0001-0010)
 --
 --   Pins the shape of the schema the app and PostgREST rely on: RLS on every table,
---   exactly the 22 intended policies (all TO authenticated), v1 policies and v1 balance
+--   exactly the 24 intended policies (all TO authenticated), v1 policies and v1 balance
 --   RPCs gone, NOT NULL tenancy, the columns later migrations depend on, enum labels,
 --   rule-enforcing indexes, and search_path pinned on every SECURITY DEFINER function.
 -- ============================================================================
@@ -294,10 +294,10 @@ begin
                         'Authenticated users can manage transactions');
   perform pg_temp.expect_eq('v1 broad policies are gone', v, 0);
 
-  -- Exactly the 22 intended policies exist, and every one is scoped to the
+  -- Exactly the 24 intended policies exist, and every one is scoped to the
   -- `authenticated` role only — no stray anon/public policy.
   select count(*) into v from pg_policies where schemaname = 'public';
-  perform pg_temp.expect_eq('exactly 22 policies exist', v, 22);
+  perform pg_temp.expect_eq('exactly 24 policies exist', v, 24);
 
   select count(*) into v from pg_policies
    where schemaname = 'public' and roles <> '{authenticated}'::name[];
@@ -2721,8 +2721,8 @@ begin
   exception
     when others then
       if sqlerrm like 'TEST FAILED%' then raise; end if;
-      if sqlerrm not like 'Import failed: no customer matched for "Ghost"' then
-        raise exception 'TEST FAILED: unexpected reason: %', sqlerrm;
+      if sqlstate <> '55000' or sqlerrm not like 'Import failed: no customer matched for "Ghost"' then
+        raise exception 'TEST FAILED: unexpected reason: % %', sqlstate, sqlerrm;
       end if;
   end;
 end;
@@ -2752,8 +2752,8 @@ begin
   exception
     when others then
       if sqlerrm like 'TEST FAILED%' then raise; end if;
-      if sqlerrm not like 'Customer is archived. Restore them first.' then
-        raise exception 'TEST FAILED: unexpected reason: %', sqlerrm;
+      if sqlstate <> '55000' or sqlerrm not like 'Customer is archived. Restore them first.' then
+        raise exception 'TEST FAILED: unexpected reason: % %', sqlstate, sqlerrm;
       end if;
   end;
 end;
@@ -2905,6 +2905,8 @@ select pg_temp.expect_eq(
 
 -- Soft-deleted customers (deleted_at) drop out of the view entirely.
 select pg_temp.as_admin();
+-- A fixture, not a signed-in user: the claims survive as_admin().
+select set_config('request.jwt.claims', '', true);
 update public.customers set deleted_at = now() where id = 'cccccccc-0000-0000-0000-000000000002';
 select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'ollie@example.com');
 select pg_temp.expect_eq(
@@ -2957,7 +2959,7 @@ release savepoint s13;
 --   Source: NEW — covers the F5 hardening in the consolidated migration
 --
 --   No function is executable by anon/PUBLIC, yet `authenticated` can still call all 19
---   client-facing functions and cannot call the 6 trigger functions; an editor of two
+--   client-facing functions and cannot call the 8 trigger functions; an editor of two
 --   businesses can no longer move a customer/transaction across tenants (23514), while
 --   ordinary updates and no-op business_id updates still work.
 -- ============================================================================
@@ -3007,6 +3009,7 @@ begin
     'public.transaction_rollup(uuid, timestamptz, timestamptz, text, uuid, text, boolean, text, text)',
     'public.daily_activity(uuid, integer, text)',
     'public.import_history(uuid, jsonb, jsonb)',
+    'public.import_entries(uuid, jsonb, jsonb, jsonb, bigint)',
     'public.customer_balances(public.customers)'
   ] loop
     perform pg_temp.expect_bool(
@@ -3022,7 +3025,9 @@ begin
     'public.handle_new_user()',
     'public.prevent_business_id_change()',
     'public.stamp_transaction_actor()',
-    'public.stamp_customer_actor()'
+    'public.stamp_customer_actor()',
+    'public.guard_business_owner()',
+    'public.stamp_invitation_actor()'
   ] loop
     perform pg_temp.expect_bool(
       'authenticated cannot execute trigger function ' || v_sig,
@@ -3485,6 +3490,15 @@ insert into public.transactions (id, business_id, customer_id, type, amount, sta
   ('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'payment',  500, 'active', date_trunc('second', now() - interval '2 days'), '11111111-1111-1111-1111-111111111111'),
   ('dddddddd-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge',   300, 'voided', date_trunc('second', now() - interval '1 day'),  '11111111-1111-1111-1111-111111111111');
 
+-- Another business's entry, which the deletes below must not touch (24.18).
+insert into auth.users (id, email) values ('55555555-5555-5555-5555-555555555555', 'other@example.com');
+insert into public.businesses (id, owner_id, name) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', '55555555-5555-5555-5555-555555555555', 'Other');
+insert into public.customers (id, business_id, name, created_by) values
+  ('cccccccc-0000-0000-0000-000000000009', 'aaaaaaaa-0000-0000-0000-000000000002', 'Other', '55555555-5555-5555-5555-555555555555');
+insert into public.transactions (business_id, customer_id, type, amount, occurred_at, created_by) values
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'cccccccc-0000-0000-0000-000000000009', 'charge', 1, now(), '55555555-5555-5555-5555-555555555555');
+
 -- ---- 18.1 last_activity_at -------------------------------------------------------
 select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'olivia@example.com');
 select pg_temp.expect_bool('last_activity_at is the latest ACTIVE entry (the 2-day-old payment), not the voided one',
@@ -3500,7 +3514,7 @@ select pg_temp.expect_bool('the computed relationship exposes it too',
 select pg_temp.as_admin();
 select pg_temp.expect_eq('exactly one dashboard_summary exists (no ambiguous overload)',
   (select count(*) from pg_proc where proname = 'dashboard_summary' and pronamespace = 'public'::regnamespace), 1);
-delete from public.transactions;
+delete from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 
 -- For each zone, one entry 1 minute AFTER its local midnight (today there) and one
 -- 1 minute BEFORE it (yesterday there). The test is true whatever time it is run.
@@ -3517,7 +3531,7 @@ select pg_temp.expect_num('Asia/Dhaka: today''s net is the +1 minute entry only'
   (select today_net from public.dashboard_summary('aaaaaaaa-0000-0000-0000-000000000001', 'Asia/Dhaka')), 100);
 
 select pg_temp.as_admin();
-delete from public.transactions;
+delete from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 insert into public.transactions (business_id, customer_id, type, amount, occurred_at, created_by)
 select 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', v.amount,
        (date_trunc('day', now() at time zone 'America/Los_Angeles') at time zone 'America/Los_Angeles') + v.shift,
@@ -3529,7 +3543,7 @@ select pg_temp.expect_num('America/Los_Angeles: today''s net is the +1 minute en
 
 -- Calling with ONE argument still works and means UTC (existing clients).
 select pg_temp.as_admin();
-delete from public.transactions;
+delete from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 insert into public.transactions (business_id, customer_id, type, amount, occurred_at, created_by)
 select 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', v.amount,
        (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC') + v.shift,
@@ -3545,7 +3559,7 @@ select pg_temp.as_admin();
 
 select pg_temp.as_admin();
 -- P-09: dashboard Today and Activity agree before and after unarchiving.
-delete from public.transactions;
+delete from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000001';
 insert into public.transactions (business_id, customer_id, type, amount, status, occurred_at, created_by) values
   ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 100, 'active', now(), '11111111-1111-1111-1111-111111111111'),
   ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000002', 'charge', 300, 'active', now(), '11111111-1111-1111-1111-111111111111');
@@ -3565,6 +3579,8 @@ select pg_temp.expect_num('P-09 unarchived entry restored to today net',
 select pg_temp.expect_num('P-09 unarchived entry restored to daily activity',
   (select charges from public.daily_activity('aaaaaaaa-0000-0000-0000-000000000001', 1, 'UTC') where activity_date = (now() at time zone 'UTC')::date), 400);
 select pg_temp.as_admin();
+select pg_temp.expect_eq('24.18 the unrelated entry survives the narrowed deletes',
+  (select count(*) from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000002'), 1);
 rollback to savepoint s18;   -- discard this section's fixtures
 release savepoint s18;
 
@@ -4161,10 +4177,361 @@ rollback to savepoint s23;
 release savepoint s23;
 
 -- ============================================================================
--- SECTION 24 — Every v3.2 function runs
+-- SECTION 24 — v3.3.0: ledger rules in the database and the import
+--   Source: migration 20270101000000_v33_integrity_and_import.sql
+--   (24.18 sits in section 18, next to the deletes it guards.)
 -- ============================================================================
 savepoint s24;
-select pg_temp.section('24 Every v3.2 function runs');
+-- The inserts below leave the date out; rolled back with the section.
+alter table public.transactions alter column occurred_at set default now();
+select pg_temp.section('24 v3.3.0 ledger rules and import');
+
+insert into auth.users (id, email) values
+  ('11111111-1111-1111-1111-111111111111', 'owner@example.com'),
+  ('22222222-2222-2222-2222-222222222222', 'editor@example.com'),
+  ('33333333-3333-3333-3333-333333333333', 'viewer@example.com'),
+  ('44444444-4444-4444-4444-444444444444', 'member@example.com'),
+  ('55555555-5555-5555-5555-555555555555', 'other@example.com'),
+  ('66666666-6666-6666-6666-666666666666', 'new@example.com');
+insert into public.businesses (id, owner_id, name) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111', 'Acme'),
+  ('aaaaaaaa-0000-0000-0000-000000000002', '55555555-5555-5555-5555-555555555555', 'Other');
+insert into public.business_members (business_id, user_id, role) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222', 'editor'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', '33333333-3333-3333-3333-333333333333', 'viewer'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', 'editor');
+insert into public.customers (id, business_id, name, phone, created_by) values
+  ('cccccccc-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'Asha', '111', '11111111-1111-1111-1111-111111111111'),
+  ('cccccccc-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'Ravi', null, '11111111-1111-1111-1111-111111111111');
+-- Inserted with no signed-in user, so it can hold values the rules now refuse.
+insert into public.transactions (id, business_id, customer_id, type, amount, note, status, occurred_at, created_by) values
+  ('dddddddd-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 10, 'a', 'active', '2026-01-01', '11111111-1111-1111-1111-111111111111'),
+  ('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 1.5555, repeat('x', 600), 'active', now() + interval '30 days', '11111111-1111-1111-1111-111111111111');
+
+-- ---- 24.19 import_runs privileges, granted by the migration alone -------------
+select pg_temp.expect_text('24.19 authenticated only reads and adds, anon nothing',
+  (select string_agg(r || ':' || p || '=' || has_table_privilege(r, 'public.import_runs', p)::text, ',' order by r, n)
+     from unnest(array['anon', 'authenticated']) r,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate']) with ordinality u(p, n)),
+  'anon:select=false,anon:insert=false,anon:update=false,anon:delete=false,anon:truncate=false,'
+  'authenticated:select=true,authenticated:insert=true,authenticated:update=false,authenticated:delete=false,authenticated:truncate=false');
+
+-- ---- 24.1 a new entry cannot carry forged facts ------------------------------
+savepoint t;
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+insert into public.transactions (id, business_id, customer_id, type, amount, occurred_at, status, created_by, updated_by, voided_at, voided_by, void_reason, updated_at)
+values ('dddddddd-0000-0000-0000-000000000009', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 5, now(), 'voided',
+  '11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', '2001-01-01', '11111111-1111-1111-1111-111111111111', 'forged', '2001-01-01');
+select pg_temp.expect_text('24.1 stored active, own created_by, nothing forged',
+  (select concat_ws('|', status, created_by, coalesce(updated_by::text, '-'), coalesce(voided_at::text, '-'), coalesce(voided_by::text, '-'), coalesce(void_reason, '-'), (updated_at > now() - interval '1 minute')::text)
+     from public.transactions where id = 'dddddddd-0000-0000-0000-000000000009'),
+  'active|22222222-2222-2222-2222-222222222222|-|-|-|-|true');
+update public.transactions set amount = 6 where id = 'dddddddd-0000-0000-0000-000000000009';
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.restore_deleted(public.delete_transaction('dddddddd-0000-0000-0000-000000000009', 'aaaaaaaa-0000-0000-0000-000000000001', 'x'));
+select pg_temp.expect_text('24.1 a restored entry keeps its editor',
+  (select status::text || '|' || updated_by::text from public.transactions where id = 'dddddddd-0000-0000-0000-000000000009'),
+  'edited|22222222-2222-2222-2222-222222222222');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.2 a voided entry is locked -------------------------------------------
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+update public.transactions set status = 'voided', void_reason = 'first' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_sqlstate('24.2 a voided entry cannot be edited',
+  $$update public.transactions set amount = 11 where id = 'dddddddd-0000-0000-0000-000000000001'$$,
+  '55000', 'This entry is voided. Restore it before changing it.');
+select pg_temp.expect_sqlstate('24.2 nor edited while being un-voided',
+  $$update public.transactions set status = 'active', amount = 11 where id = 'dddddddd-0000-0000-0000-000000000001'$$,
+  '55000', 'This entry is voided. Restore it before changing it.');
+update public.transactions set status = 'voided', void_reason = 'second', voided_by = '11111111-1111-1111-1111-111111111111' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_text('24.2 voiding twice keeps the first reason and person',
+  (select void_reason || '|' || voided_by::text || '|' || amount::text from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'),
+  'first|22222222-2222-2222-2222-222222222222|10');
+update public.transactions set status = 'edited', voided_at = null, voided_by = null where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_text('24.2 un-voiding a never-edited entry gives active',
+  (select status::text || '|' || coalesce(void_reason, '-') from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'), 'active|-');
+update public.transactions set amount = 11 where id = 'dddddddd-0000-0000-0000-000000000001';
+update public.transactions set status = 'voided' where id = 'dddddddd-0000-0000-0000-000000000001';
+update public.transactions set status = 'active' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_text('24.2 un-voiding an edited entry gives edited',
+  (select status::text from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'), 'edited');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.3 the server's clock, and both history rows --------------------------
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+update public.transactions set amount = 20, status = 'voided', voided_at = '2001-01-01', updated_at = '2001-01-01'
+ where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_bool('24.3 stored times come from the server',
+  (select updated_at > now() - interval '1 minute' and voided_at > now() - interval '1 minute'
+     from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'), true);
+select pg_temp.as_admin();
+select pg_temp.expect_text('24.3 the history gets the edit and then the void',
+  (select string_agg(action || coalesce(':' || (changes #>> '{amount,from}') || '>' || (changes #>> '{amount,to}'), ''), ',' order by changed_at)
+     from public.transaction_revisions where transaction_id = 'dddddddd-0000-0000-0000-000000000001' and changed_at > now() - interval '1 minute'),
+  'edit:10>20,void');
+rollback to savepoint t;
+
+-- ---- 24.4, 24.5, 24.8 direct updates that are refused ------------------------
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select pg_temp.expect_sqlstate('24.4 an entry id cannot change',
+  $$update public.transactions set id = 'dddddddd-0000-0000-0000-000000000099' where id = 'dddddddd-0000-0000-0000-000000000001'$$, '55000');
+select pg_temp.expect_sqlstate('24.5 deleted_at cannot be set directly',
+  $$update public.customers set deleted_at = now() where id = 'cccccccc-0000-0000-0000-000000000001'$$, '55000');
+select pg_temp.expect_sqlstate('24.5 deleted_by cannot be set directly',
+  $$update public.customers set deleted_by = '11111111-1111-1111-1111-111111111111' where id = 'cccccccc-0000-0000-0000-000000000001'$$, '55000');
+select pg_temp.expect_sqlstate('24.5 nor on insert',
+  $$insert into public.customers (business_id, name, deleted_at) values ('aaaaaaaa-0000-0000-0000-000000000001', 'Ghost', now())$$, '55000');
+select pg_temp.expect_sqlstate('24.8 the owner cannot be rewritten directly',
+  $$update public.businesses set owner_id = '22222222-2222-2222-2222-222222222222' where id = 'aaaaaaaa-0000-0000-0000-000000000001'$$, '55000');
+select pg_temp.expect_text('24.4, 24.5, 24.8 nothing changed',
+  (select concat_ws('|', (select count(*) from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'),
+    (select count(*) from public.customers where id = 'cccccccc-0000-0000-0000-000000000001' and deleted_at is null and deleted_by is null),
+    (select owner_id from public.businesses where id = 'aaaaaaaa-0000-0000-0000-000000000001'))),
+  '1|1|11111111-1111-1111-1111-111111111111');
+update public.businesses set name = 'Acme 2' where id = 'aaaaaaaa-0000-0000-0000-000000000001';
+select public.transfer_ownership('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_text('24.8 other edits and the transfer still work',
+  (select name || '|' || owner_id::text from public.businesses where id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+  'Acme 2|22222222-2222-2222-2222-222222222222');
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+select public.delete_customer_permanently('cccccccc-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.expect_eq('24.5 deleting through the app still works',
+  (select count(*) from public.customers where id = 'cccccccc-0000-0000-0000-000000000002'), 0);
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.6 amounts ------------------------------------------------------------
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+select pg_temp.expect_sqlstate('24.6 amount ' || v,
+  format($$insert into public.transactions (business_id, customer_id, type, amount) values ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', %L)$$, v),
+  '22001', 'Amount must be above 0, up to 999,999,999.99, with at most two decimals.')
+  from unnest(array['0', '-1', '1.001', '1000000000', 'NaN']) v;
+select pg_temp.expect_sqlstate('24.6 an edit is checked too',
+  $$update public.transactions set amount = 0 where id = 'dddddddd-0000-0000-0000-000000000001'$$, '22001');
+insert into public.transactions (business_id, customer_id, type, amount, note) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 0.01, 'edge'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 999999999.99, 'edge');
+select pg_temp.expect_eq('24.6 the limits themselves pass', (select count(*) from public.transactions where note = 'edge'), 2);
+update public.transactions set status = 'voided' where id = 'dddddddd-0000-0000-0000-000000000002';
+select public.restore_transaction('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001');
+update public.transactions set note = 'fixed' where id = 'dddddddd-0000-0000-0000-000000000002';
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.restore_deleted(public.delete_transaction('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'x'));
+select pg_temp.expect_text('24.6 an old row is voided, restored, re-noted, deleted and brought back',
+  (select amount::text || '|' || note from public.transactions where id = 'dddddddd-0000-0000-0000-000000000002'), '1.5555|fixed');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.7 names, notes, dates ------------------------------------------------
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+insert into public.customers (business_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', ' ' || repeat('n', 100) || ' ');
+select pg_temp.expect_sqlstate('24.7 a name of ' || length(v) || ' is refused',
+  format($$insert into public.customers (business_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', %L)$$, v),
+  '22001', 'Customer name must be 1 to 100 characters.')
+  from unnest(array[repeat('n', 101), '   ']) v;
+select pg_temp.expect_sqlstate('24.7 a rename is checked too',
+  $$update public.customers set name = repeat('n', 101) where id = 'cccccccc-0000-0000-0000-000000000001'$$, '22001');
+update public.transactions set note = repeat('n', 500) where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_sqlstate('24.7 a note of 501 is refused',
+  $$update public.transactions set note = repeat('n', 501) where id = 'dddddddd-0000-0000-0000-000000000001'$$,
+  '22001', 'A note can have at most 500 characters.');
+update public.transactions set occurred_at = now() + interval '23 hours' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_sqlstate('24.7 a date 25 hours ahead is refused',
+  $$update public.transactions set occurred_at = now() + interval '25 hours' where id = 'dddddddd-0000-0000-0000-000000000001'$$,
+  '22001', 'The date cannot be in the future.');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.9 indexes ------------------------------------------------------------
+select pg_temp.expect_eq('24.9 both indexes exist',
+  (select count(*) from pg_indexes where schemaname = 'public' and (
+     (tablename = 'transactions' and indexdef like '%(customer_id)')
+     or (tablename = 'transaction_revisions' and indexdef like '%(transaction_id, changed_at DESC)'))), 2);
+
+-- ---- 24.10 invited_by --------------------------------------------------------
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+insert into public.business_invitations (business_id, email, role, invited_by)
+values ('aaaaaaaa-0000-0000-0000-000000000001', 'x@example.com', 'viewer', '22222222-2222-2222-2222-222222222222');
+update public.business_invitations set status = 'revoked', invited_by = '22222222-2222-2222-2222-222222222222' where email = 'x@example.com';
+select pg_temp.expect_text('24.10 invited_by is the person who invited, and stays',
+  (select invited_by::text || '|' || status::text from public.business_invitations where email = 'x@example.com'),
+  '11111111-1111-1111-1111-111111111111|revoked');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.11 removing a member cancels their pending invitations ---------------
+insert into public.business_invitations (business_id, email, role, status, invited_by) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'member@example.com', 'editor', 'pending', '11111111-1111-1111-1111-111111111111'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'friend@example.com', 'editor', 'pending', '44444444-4444-4444-4444-444444444444'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'old@example.com', 'editor', 'accepted', '44444444-4444-4444-4444-444444444444'),
+  ('aaaaaaaa-0000-0000-0000-000000000002', 'member@example.com', 'editor', 'pending', '55555555-5555-5555-5555-555555555555');
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.remove_member('aaaaaaaa-0000-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444');
+select pg_temp.as_admin();
+select pg_temp.expect_text('24.11 only the pending invitations to and by the member are revoked',
+  (select string_agg(email || ':' || status::text, ',' order by business_id, email) from public.business_invitations),
+  'friend@example.com:revoked,member@example.com:revoked,old@example.com:accepted,member@example.com:pending');
+rollback to savepoint t;
+
+-- ---- 24.12 bulk void keeps the first reason ----------------------------------
+insert into public.transactions (id, business_id, customer_id, type, amount, created_by) values
+  ('dddddddd-0000-0000-0000-000000000003', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 1, '11111111-1111-1111-1111-111111111111');
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+update public.transactions set status = 'voided', void_reason = 'first' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_eq('24.12 only the entries voided now are counted',
+  public.bulk_set_transactions_voided('aaaaaaaa-0000-0000-0000-000000000001',
+    array['dddddddd-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000002', 'dddddddd-0000-0000-0000-000000000003']::uuid[], true, 'second'), 2);
+select pg_temp.expect_text('24.12 the first reason stays',
+  (select void_reason from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'), 'first');
+select pg_temp.as_user('33333333-3333-3333-3333-333333333333', 'viewer@example.com');
+select pg_temp.expect_sqlstate('24.12 a viewer is refused, even when all are voided already',
+  $$select public.bulk_set_transactions_voided('aaaaaaaa-0000-0000-0000-000000000001', array['dddddddd-0000-0000-0000-000000000001']::uuid[], true, 'v')$$, '42501');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.13 - 24.16 import ----------------------------------------------------
+-- What an import may write: customers, entries, runs and the first entry.
+create or replace function pg_temp.ledger() returns text language sql as $$
+  select concat_ws('|',
+    (select count(*) from public.customers where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+    (select count(*) from public.transactions where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+    (select count(*) from public.import_runs where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'),
+    (select amount::text || ' ' || status::text from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001'));
+$$;
+create or replace function pg_temp.entry(p_amount numeric) returns jsonb language sql as $$
+  select jsonb_build_object('customer_name', 'Nia', 'customer_phone', '', 'type', 'charge',
+    'amount', p_amount, 'occurred_at', '2026-02-01T00:00:00Z', 'note', '');
+$$;
+-- "old" is entry 1 as the client read it, with p_old on top.
+create or replace function pg_temp.change(p_old jsonb default '{}') returns jsonb language sql as $$
+  select jsonb_build_object('id', id,
+    'old', jsonb_build_object('type', type, 'amount', amount, 'occurred_at', occurred_at, 'note', note) || p_old,
+    'new', jsonb_build_object('type', type, 'amount', 25, 'occurred_at', occurred_at, 'note', note))
+    from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001';
+$$;
+create or replace function pg_temp.import(p_tx jsonb, p_updates jsonb default '[]', p_last bigint default null)
+returns text language sql as $$
+  select format('select public.import_entries(%L, %L, %L, %L, %L)',
+    'aaaaaaaa-0000-0000-0000-000000000001', '[{"name":"Nia","phone":""}]', p_tx, p_updates, p_last);
+$$;
+
+select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');
+select pg_temp.expect_sqlstate('24.13 one bad amount in the last row refuses the import',
+  pg_temp.import(jsonb_build_array(pg_temp.entry(1), pg_temp.entry(0))), '22001');
+select pg_temp.expect_text('24.13 nothing was written', pg_temp.ledger(), '2|2|0|10 active');
+
+select pg_temp.expect_sqlstate('24.15 a wrong old value refuses everything',
+  pg_temp.import(jsonb_build_array(pg_temp.entry(1)), jsonb_build_array(pg_temp.change('{"amount": 9}'))),
+  '55000', 'Some entries changed since you checked this file. Check it again.');
+select pg_temp.expect_sqlstate('24.15 a repeated id refuses everything',
+  pg_temp.import(jsonb_build_array(pg_temp.entry(1)), jsonb_build_array(pg_temp.change(), pg_temp.change())),
+  '55000', 'Some entries changed since you checked this file. Check it again.');
+update public.transactions set status = 'voided' where id = 'dddddddd-0000-0000-0000-000000000001';
+select pg_temp.expect_sqlstate('24.15 a voided entry refuses everything',
+  pg_temp.import(jsonb_build_array(pg_temp.entry(1)), jsonb_build_array(pg_temp.change())),
+  '55000', 'Some entries changed since you checked this file. Check it again.');
+select pg_temp.expect_text('24.15 nothing was written', pg_temp.ledger(), '2|2|0|10 voided');
+update public.transactions set status = 'active' where id = 'dddddddd-0000-0000-0000-000000000001';
+update public.customers set archived_at = now()
+ where id = (select customer_id from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001');
+select pg_temp.expect_sqlstate('24.15 an archived customer''s entry cannot be updated',
+  pg_temp.import('[]', jsonb_build_array(pg_temp.change())),
+  '55000', 'Customer is archived. Restore them first.');
+select pg_temp.expect_text('24.15 nothing was written for it', pg_temp.ledger(), '2|2|0|10 active');
+update public.customers set archived_at = null
+ where id = (select customer_id from public.transactions where id = 'dddddddd-0000-0000-0000-000000000001');
+select pg_temp.expect_text('24.15 an update is counted',
+  public.import_entries('aaaaaaaa-0000-0000-0000-000000000001', '[]', '[]', jsonb_build_array(pg_temp.change()), null) ->> 'transactions_updated', '1');
+select pg_temp.expect_text('24.15 it keeps the id and is edited', pg_temp.ledger(), '2|2|1|25 edited');
+select pg_temp.expect_eq('24.15 with one history row for it',
+  (select count(*) from public.transaction_revisions where transaction_id = 'dddddddd-0000-0000-0000-000000000001' and action = 'edit'), 1);
+
+select pg_temp.expect_sqlstate('24.14 a stale last import is refused',
+  pg_temp.import(jsonb_build_array(pg_temp.entry(1))),
+  '55000', 'Another import finished after you checked this file. Check it again.');
+select pg_temp.expect_text('24.14 nothing was written', pg_temp.ledger(), '2|2|1|25 edited');
+select public.import_entries('aaaaaaaa-0000-0000-0000-000000000001', '[{"name":"Nia","phone":""}]',
+  jsonb_build_array(pg_temp.entry(1)), '[]',
+  (select max(id) from public.import_runs where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'));
+select pg_temp.expect_text('24.14 the current value works', pg_temp.ledger(), '3|3|2|25 edited');
+
+select pg_temp.expect_sqlstate('24.16 10,001 rows are refused',
+  pg_temp.import((select jsonb_agg(pg_temp.entry(1)) from generate_series(1, 10001))),
+  '55000', 'An import can have at most 10,000 rows.');
+select pg_temp.expect_sqlstate('24.16 also by the old function',
+  format('select public.import_history(%L, ''[]'', %L)', 'aaaaaaaa-0000-0000-0000-000000000001',
+    (select jsonb_agg(pg_temp.entry(1)) from generate_series(1, 10001))),
+  '55000', 'An import can have at most 10,000 rows.');
+select pg_temp.expect_sqlstate('24.16 updates count too',
+  pg_temp.import((select jsonb_agg(pg_temp.entry(1)) from generate_series(1, 9999)), jsonb_build_array(pg_temp.change(), pg_temp.change())),
+  '55000', 'An import can have at most 10,000 rows.');
+select pg_temp.as_admin();
+rollback to savepoint t;
+
+-- ---- 24.17 the v3.2.2 client's requests --------------------------------------
+select pg_temp.as_user('66666666-6666-6666-6666-666666666666', 'new@example.com');
+select public.create_business(p_name => 'Shop', p_business_type => null, p_phone => null, p_email => null, p_address => null, p_notes => null);
+update public.businesses set name = 'Shop 2', business_type = 'retail', phone = '1', email = 'a@b.c', address = 'x', notes = 'y' where owner_id = '66666666-6666-6666-6666-666666666666';
+
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+insert into public.customers (name, phone, email, address, alternate_contact_name, alternate_contact_phone, tags, notes, business_id, created_by)
+values ('Zed', '222', null, null, null, null, '{}', null, 'aaaaaaaa-0000-0000-0000-000000000001', '11111111-1111-1111-1111-111111111111');
+update public.customers set name = 'Zed B', phone = '223', email = null, address = null, alternate_contact_name = null, alternate_contact_phone = null, tags = '{}', notes = null, updated_at = '2001-01-01' where name = 'Zed';
+update public.customers set archived_at = now(), updated_at = now() where name = 'Zed B';
+update public.customers set archived_at = null, updated_at = now() where name = 'Zed B';
+select pg_temp.expect_eq('24.17 bulk archive', public.bulk_set_customers_archived(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => array['cccccccc-0000-0000-0000-000000000002']::uuid[], p_archived => true), 1);
+select public.bulk_set_customers_archived(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => array['cccccccc-0000-0000-0000-000000000002']::uuid[], p_archived => false);
+
+insert into public.transactions (customer_id, type, amount, occurred_at, note, source, status, created_by, business_id) values
+  ('cccccccc-0000-0000-0000-000000000002', 'charge', 7, now(), 'one', 'manual', 'active', '11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001');
+insert into public.transactions (customer_id, type, amount, occurred_at, note, source, status, created_by, business_id) values
+  ('cccccccc-0000-0000-0000-000000000002', 'charge', 8, now(), 'two', 'manual', 'active', '11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001'),
+  ('cccccccc-0000-0000-0000-000000000002', 'payment', 9, now(), 'three', 'manual', 'active', '11111111-1111-1111-1111-111111111111', 'aaaaaaaa-0000-0000-0000-000000000001');
+update public.transactions set type = 'charge', amount = 70, occurred_at = now(), note = 'one!', status = 'edited', updated_at = '2001-01-01', updated_by = '11111111-1111-1111-1111-111111111111' where note = 'one' and status <> 'voided';
+update public.transactions set status = 'voided', void_reason = 'r', voided_at = '2001-01-01', voided_by = '11111111-1111-1111-1111-111111111111', updated_at = '2001-01-01' where note = 'one!';
+select public.restore_transaction(p_transaction_id => (select id from public.transactions where note = 'one!'), p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.expect_eq('24.17 bulk void', public.bulk_set_transactions_voided(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => (select array_agg(id) from public.transactions where note in ('two', 'three')), p_voided => true, p_reason => 'r'), 2);
+select pg_temp.expect_eq('24.17 bulk unvoid', public.bulk_set_transactions_voided(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => (select array_agg(id) from public.transactions where note in ('two', 'three')), p_voided => false, p_reason => null), 2);
+select public.restore_deleted(p_log_id => public.delete_transaction(p_transaction_id => (select id from public.transactions where note = 'two'), p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_reason => 'r'));
+select public.bulk_restore_deleted(p_log_ids => (select array_agg(value::uuid) from jsonb_array_elements_text(
+  public.bulk_delete_transactions(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => (select array_agg(id) from public.transactions where note = 'three'), p_reason => 'r') -> 'log_ids')));
+select public.restore_deleted(p_log_id => public.delete_customer_permanently(p_customer_id => 'cccccccc-0000-0000-0000-000000000002', p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001'));
+select public.bulk_restore_deleted(p_log_ids => (select array_agg(value::uuid) from jsonb_array_elements_text(
+  public.bulk_delete_customers(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_ids => array['cccccccc-0000-0000-0000-000000000002']::uuid[], p_reason => 'r') -> 'log_ids')));
+select public.purge_deletion_log(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_before => now() - interval '35 days', p_scope => 'all', p_dry_run => true);
+select pg_temp.expect_eq('24.17 everything came back',
+  (select count(*) from public.transactions where customer_id = 'cccccccc-0000-0000-0000-000000000002'), 3);
+select pg_temp.expect_text('24.17 import',
+  public.import_history(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_customers => '[{"name":"Imp","phone":""}]',
+    p_transactions => '[{"customer_name":"Imp","customer_phone":"","type":"charge","amount":3,"occurred_at":"2026-02-01T00:00:00.000Z","note":""}]') ->> 'transactions_created', '1');
+select pg_temp.expect_eq('24.17 the old import is recorded',
+  (select count(*) from public.import_runs where business_id = 'aaaaaaaa-0000-0000-0000-000000000001'), 1);
+
+insert into public.business_invitations (business_id, email, role, invited_by) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'new@example.com', 'viewer', '11111111-1111-1111-1111-111111111111'),
+  ('aaaaaaaa-0000-0000-0000-000000000001', 'gone@example.com', 'viewer', '11111111-1111-1111-1111-111111111111');
+update public.business_invitations set status = 'revoked' where email = 'gone@example.com' and status = 'pending';
+select pg_temp.as_user('66666666-6666-6666-6666-666666666666', 'new@example.com');
+select public.respond_to_invitation(p_invitation_id => (select id from public.business_invitations where email = 'new@example.com'), p_accept => true);
+select public.leave_business(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001');
+select pg_temp.as_user('11111111-1111-1111-1111-111111111111', 'owner@example.com');
+select public.change_member_role(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_user_id => '33333333-3333-3333-3333-333333333333', p_new_role => 'editor');
+select public.remove_member(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_user_id => '33333333-3333-3333-3333-333333333333');
+select public.transfer_ownership(p_business_id => 'aaaaaaaa-0000-0000-0000-000000000001', p_new_owner => '22222222-2222-2222-2222-222222222222');
+select pg_temp.expect_text('24.17 membership requests work',
+  (select owner_id::text from public.businesses where id = 'aaaaaaaa-0000-0000-0000-000000000001'), '22222222-2222-2222-2222-222222222222');
+
+select pg_temp.as_admin();
+rollback to savepoint s24;
+release savepoint s24;
+
+-- ============================================================================
+-- SECTION 25 — Every v3.2 function runs
+-- ============================================================================
+savepoint s25;
+select pg_temp.section('25 Every v3.2 function runs');
 insert into auth.users (id, email) values
   ('11111111-1111-1111-1111-111111111111', 'owner@example.com'),
   ('22222222-2222-2222-2222-222222222222', 'editor@example.com');
@@ -4205,10 +4572,10 @@ end $$;
 select public.transfer_ownership('aaaaaaaa-0000-0000-0000-000000000001', '22222222-2222-2222-2222-222222222222');
 select pg_temp.expect_text('guard transfer runs', (select owner_id::text from public.businesses where id = 'aaaaaaaa-0000-0000-0000-000000000001'), '22222222-2222-2222-2222-222222222222');
 select pg_temp.as_admin();
-rollback to savepoint s24;
-release savepoint s24;
+rollback to savepoint s25;
+release savepoint s25;
 
-do $$ begin raise notice 'ALL 24 TEST SECTIONS PASSED'; end $$;
-select 'ALL 24 TEST SECTIONS PASSED' as result;
+do $$ begin raise notice 'ALL 25 TEST SECTIONS PASSED'; end $$;
+select 'ALL 25 TEST SECTIONS PASSED' as result;
 
 rollback;   -- nothing was ever committed

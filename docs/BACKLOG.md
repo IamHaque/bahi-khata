@@ -35,14 +35,15 @@ post-v3.1 pass. B-01, B-04, B-06 and B-09 are done and kept as history.
 | B-27 | Revision history for customers | S-72 (v3.2) — history tracks transaction changes | Add a `customer_revisions` table and trigger to track changes to customer name, phone, address, and notes. |
 | B-28 | Per-business chase threshold setting | S-71 / U-07 (v3.2) — CHASE_AFTER_DAYS is hardcoded to 30 | Store `chase_after_days` on the `businesses` table so each business can configure its own overdue threshold. |
 | B-29 | Cross-page selection | S-75 (v3.2) — page navigation clears active selection | Retain selected row IDs across page changes so users can build a selection across multiple pages before taking action. |
-| B-30 | Preserve international phone numbers in CSV | Final v3.2.1 review: the text formula guard prefixes phone numbers beginning with `+` with an apostrophe, visible in spreadsheets. | **Open.** Candidate: a phone cell type kept as text without a prefix only for leading `+` followed by digits; needs its own test. |
-| B-31 | One payment-history error notice above the chase list | Final v3.2.1 review: every row repeats "Payment history unavailable" beside a single Retry button. | **Open.** Move the notice above the list. |
-| B-32 | Scope P-09 SQL fixture deletion | Final v3.2.1 review: P-09 uses `delete from public.transactions;` to build its fixtures. | **Open.** Delete only rows it creates so later assertions cannot depend on the broad deletion. |
-| B-33 | Close browser audit measurement gaps | [V-18 in PROGRESS.md](PROGRESS.md#p-00-responsive-baseline-result): three legacy history/deletion-log requests receive empty fixtures; dialog focus restoration is checked synthetically only. | **Open.** Cover real requests and focus restoration through B-15 and the staging Supabase project in [Operations](#operations). |
+| B-30 | Preserve international phone numbers in CSV | Final v3.2.1 review: the text formula guard prefixes phone numbers beginning with `+` with an apostrophe, visible in spreadsheets. | **Done in v3.3.0:** a plain phone number starting with `+` is exported without the apostrophe. The remaining limit is B-34. |
+| B-31 | One payment-history error notice above the chase list | Final v3.2.1 review: every row repeats "Payment history unavailable" beside a single Retry button. | **Done in v3.3.0:** the notice appears once, beside Retry. |
+| B-32 | Scope P-09 SQL fixture deletion | Final v3.2.1 review: P-09 uses `delete from public.transactions;` to build its fixtures. | **Done in v3.3.0:** the SQL tests delete only their own fixture rows. |
+| B-33 | Close browser audit measurement gaps | [V-18 in PROGRESS.md](PROGRESS.md#p-00-responsive-baseline-result): three legacy history/deletion-log requests receive empty fixtures; dialog focus restoration is checked synthetically only. | **Open.** Since v3.3.0 the audit answers every request and fails on an unmatched one. Still unchecked: focus returning after a dialog on real devices, and real server replies. Both need B-15 and the staging Supabase project in [Operations](#operations). |
+| B-34 | Formula guard for hyphenated phone numbers | v3.3.0 | **Open.** A number such as `+880-1711-000000` is exported without the guard, so a spreadsheet may read it as subtraction. |
 
-## Next minor release (v3.3) candidates
+## Next minor release candidates
 
-Candidates for the owner to confirm, not commitments:
+Candidates for the owner to confirm, not commitments. None of these went into v3.3.0:
 
 1. Staging Supabase project and Playwright smoke suite (B-15); never run end-to-end tests against production.
 2. WhatsApp reminder from "Who to chase" (B-18), after deciding phone normalisation, for example a per-business default country code.

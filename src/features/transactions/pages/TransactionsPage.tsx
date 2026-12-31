@@ -54,6 +54,7 @@ import {
   openTransactionEdit,
   openTransactionSheet,
 } from "@/features/transactions/sheetStore";
+import { toastError } from "@/lib/toast";
 
 /**
  * S-35/L-09 — the transactions page: every entry across customers,
@@ -371,8 +372,7 @@ export function TransactionsPage() {
           { id: row.id },
           {
             onSuccess: () => toast.success("Transaction restored."),
-            onError: () =>
-              toast.error("Could not restore the transaction. Try again."),
+            onError: (err) => toastError("restore the transaction", err),
           },
         ),
       onDelete: (row) => setDeleteTx(row),

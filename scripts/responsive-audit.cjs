@@ -54,7 +54,10 @@
  * CDP Fetch.requestPaused and answered with fixture JSON matching the
  * shapes the src/features api modules parse. Requests that cannot be
  * matched are answered with an empty array (never a 500) and LISTED in
- * the report so nothing silently renders wrong.
+ * the report so nothing silently renders wrong. A REST or auth request to any
+ * other origin (the dev server was started with another VITE_SUPABASE_URL) is
+ * failed, never sent, listed, and fails the run. So does a missing content
+ * marker, or a signed-in run that intercepts no request at all.
  *
  * SECRETS: VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are read from .env
  * silently to derive the `sb-<ref>-auth-token` storage key. No env value,
@@ -69,6 +72,7 @@
 
 "use strict";
 
+const assert = require("node:assert");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -298,7 +302,8 @@ function loadEnvFile() {
   return out;
 }
 
-const env = loadEnvFile();
+// A process variable wins over .env, as it does in Vite, so a run can point both at a host that does not exist.
+const env = { ...loadEnvFile(), ...process.env };
 if (!env.VITE_SUPABASE_URL) {
   console.error(
     "FATAL: VITE_SUPABASE_URL is missing from .env (name only — no values are printed).",
@@ -733,6 +738,8 @@ const DAILY_ACTIVITY = [
 // ---------------------------------------------------------------------------
 
 const unmatchedRequests = new Set();
+// Path only: the origin comes from an env file and is never printed.
+const blockedRequests = new Set();
 // Diagnostics: every paused request + how it was answered, and any page
 // console errors — both go into the JSON report to debug missed fixtures.
 const interceptionLog = [];
@@ -860,6 +867,18 @@ function routeRest(urlObj, method, headers, postData) {
         }
         return jsonResult(DAILY_ACTIVITY);
       }
+      case "transaction_history":
+        return jsonResult([
+          {
+            id: "rev1",
+            action: "edit",
+            changes: { amount: { from: 100000, to: 125000.5 } },
+            reason: null,
+            changed_at: "2026-10-12T10:00:00.000Z",
+            changed_by: FAKE_USER.id,
+            actor_name: "Rahim Uddin",
+          },
+        ]);
       case "my_invitations":
         return jsonResult(MY_INVITATIONS);
       case "business_exists":
@@ -995,6 +1014,16 @@ function routeRest(urlObj, method, headers, postData) {
           })),
         );
       }
+      // getAllCustomerBalances: a paged list of the unarchived balances.
+      if (select === "id,balance" || select === "id, balance") {
+        if (fixtureMode === "empty") return jsonResult([]);
+        return jsonResult(
+          CUSTOMERS.filter((c) => !c.archived_at).map((c) => ({
+            id: c.id,
+            balance: CUSTOMER_BALANCES[c.id] ?? 0,
+          })),
+        );
+      }
       if (select.includes("customer_id")) {
         if (fixtureMode === "empty") return jsonResult([]);
         return jsonResult(
@@ -1070,6 +1099,11 @@ function routeRest(urlObj, method, headers, postData) {
       return jsonResult([]);
     }
 
+    // The deleted-items page is audited in its empty state.
+    case "/deletion_log":
+    case "/deletion_log_purges":
+      return jsonResult([]);
+
     default:
       unmatchedRequests.add(`GET ${pathname} — served []`);
       return jsonResult([]);
@@ -1119,6 +1153,11 @@ function fixtureFor(urlString, method, headers, postData) {
         return { hold: true };
       }
       fixture = routeRest(urlObj, method, headers, postData);
+      // Paged reads fail without a total; a list served whole is its own total.
+      const rows = fixture.status === 200 && fixture.body ? JSON.parse(fixture.body) : null;
+      if (/count=exact/.test(headers["prefer"] || "") && Array.isArray(rows) && !fixture.headers["content-range"]) {
+        Object.assign(fixture.headers, countHeaders(rows.length));
+      }
     } else {
       unmatchedRequests.add(`${method} ${urlObj.pathname} (unknown supabase path) — served []`);
       fixture = jsonResult([]);
@@ -1126,7 +1165,9 @@ function fixtureFor(urlString, method, headers, postData) {
     logInterception(`${method} ${urlObj.pathname.replace(/^\/(rest|auth)\/v1/, "")} → ${fixture.status}`);
     return fixture;
   }
-  return null; // not ours — continue the request
+  // Every intercepted request is REST or auth, so another origin may be a real backend.
+  blockedRequests.add(`${method} ${urlObj.pathname}`);
+  return { block: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -1799,6 +1840,10 @@ function routeSlug(routePath) {
 }
 
 async function main() {
+  // Self-check: a request for another origin must never reach the network.
+  assert.deepStrictEqual(fixtureFor("https://elsewhere.invalid/rest/v1/x", "GET", {}), { block: true });
+  blockedRequests.clear();
+
   if (!(await devServerUp())) {
     console.error(
       `FATAL: the Vite dev server is not reachable at ${DEV_ORIGIN}.\n` +
@@ -1848,14 +1893,15 @@ async function main() {
     // else (the dev server itself) continues untouched.
     const fetchHandler = async (params) => {
       const { requestId, request } = params;
+      let fixture;
       try {
         const headers = {};
         for (const [k, v] of Object.entries(request.headers || {})) {
           headers[k.toLowerCase()] = v;
         }
-        const fixture = fixtureFor(request.url, request.method, headers, request.postData);
-        if (!fixture) {
-          await cdp.send("Fetch.continueRequest", { requestId });
+        fixture = fixtureFor(request.url, request.method, headers, request.postData);
+        if (fixture.block) {
+          await cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
           return;
         }
         if (fixture.hold) {
@@ -1882,8 +1928,10 @@ async function main() {
           body: Buffer.from(fixture.body, "utf8").toString("base64"),
         });
       } catch {
+        // No answer could be built: fail the run, and never send the request on.
+        if (!fixture) blockedRequests.add(`${request.method} (no fixture could be built)`);
         try {
-          await cdp.send("Fetch.continueRequest", { requestId });
+          await cdp.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
         } catch {
           /* target gone */
         }
@@ -2453,6 +2501,10 @@ async function main() {
     } else {
       console.log("Unmatched supabase requests: none — every REST call was fixture-matched.");
     }
+    if (blockedRequests.size > 0) {
+      console.log("BLOCKED requests (not sent; check the dev server and this script share VITE_SUPABASE_URL):");
+      for (const entry of [...blockedRequests].sort()) console.log(`  - ${entry}`);
+    }
     console.log(`Intercepted supabase requests this run: ${interceptionCount}`);
     const errors = [...new Set(pageErrors)];
     if (errors.length > 0) {
@@ -2476,6 +2528,7 @@ async function main() {
           focusFindings,
           motionFindings,
           unmatchedRequests: unmatched,
+          blockedRequests: [...blockedRequests].sort(),
           interceptionCount,
           interceptionLog,
           pageErrors: [...new Set(pageErrors)].slice(0, 40),
@@ -2487,6 +2540,17 @@ async function main() {
     console.log(`JSON report:  ${reportPath}`);
     console.log(`Screenshots:  ${shotsDir}${reviewDir ? `  (390/1440 review copies: ${reviewDir})` : ""}`);
     console.log("");
+
+    // A wrong session key lands on /login: nothing is requested and no marker renders.
+    const blank = results.flatMap((row) =>
+      Object.entries(row.cells)
+        .filter(([, cell]) => cell.status === "REDIRECTED/BLANK")
+        .map(([key]) => `${row.id} @ ${key}`),
+    );
+    const nothingLoaded = interceptionCount === 0 && ACTIVE_SCENARIOS.some((s) => !s.noSession);
+    if (blank.length > 0) console.error(`FAIL: content marker missing: ${blank.join(", ")}`);
+    if (nothingLoaded) console.error("FAIL: no supabase request was intercepted.");
+    return blank.length > 0 || nothingLoaded;
   } finally {
     if (cdp) cdp.close();
     chrome.kill();
@@ -2494,7 +2558,8 @@ async function main() {
 }
 
 main()
-  .then(() => process.exit(0))
+  // A request no fixture answered means some screen was measured on made-up data.
+  .then((loadFailed) => process.exit(loadFailed || unmatchedRequests.size || blockedRequests.size ? 1 : 0))
   .catch((err) => {
     console.error(`FATAL: ${err && err.message ? err.message : err}`);
     process.exit(1);

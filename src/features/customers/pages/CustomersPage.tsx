@@ -46,6 +46,7 @@ import { Money } from "@/components/app/Money";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { Customer } from "@/types";
+import { toastError } from "@/lib/toast";
 
 /**
  * S-28 — the customers list for one business, on the shared data table.
@@ -386,8 +387,8 @@ export function CustomersPage() {
           onSelect: () => {
             void restoreCustomer
               .mutateAsync({ id: row.id, archived: false })
-              .catch(() => {
-                toast.error("Could not restore the customer. Try again.");
+              .catch((err) => {
+                toastError("restore the customer", err);
               });
           },
         });

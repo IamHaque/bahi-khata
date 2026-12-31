@@ -6,6 +6,7 @@ import { formatMoney } from "@/lib/format";
 import { toast } from "sonner";
 import { useRestoreTransaction, useVoidTransaction } from "../hooks";
 import type { TransactionType } from "@/types";
+import { toastError } from "@/lib/toast";
 
 /** The slice of a row the dialog needs: identity, direction, size. */
 export interface VoidableTransaction {
@@ -66,12 +67,16 @@ export function VoidTransactionDialog({
                 duration: 8000,
                 action: {
                   label: "Undo",
-                  onClick: () => restore.mutate({ id: transaction.id }),
+                  onClick: () =>
+                    restore.mutate(
+                      { id: transaction.id },
+                      { onError: (err) => toastError("restore the transaction", err) },
+                    ),
                 },
               });
             },
-            onError: () => {
-              toast.error("Could not void the transaction. Try again.");
+            onError: (err) => {
+              toastError("void the transaction", err);
             },
           },
         );

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
 import {
   screen,
   waitFor,
@@ -378,6 +379,23 @@ describe("S-32 transaction sheet", () => {
       expect.objectContaining({ amount: 1234567.89 }), "b1",
     ));
   });
+  it("says nothing was saved when Save is pressed offline, and keeps the values (R20)", async () => {
+    const dialog = await openLedgerSheet();
+    await userEvent.type(within(dialog).getByLabelText("Amount"), "500");
+
+    onlineManager.setOnline(false);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add charge" }));
+
+    expect(
+      await within(dialog).findByText(
+        "You are offline. Nothing was saved. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect((within(dialog).getByLabelText("Amount") as HTMLInputElement).value).toBe("500");
+    expect(transactionsApi.createTransaction).not.toHaveBeenCalled();
+    onlineManager.setOnline(true);
+  });
+
   it("adds a charge from the ledger: focused amount, live preview, row on top, balance flashes", async () => {
     const before = Date.now();
     const dialog = await openLedgerSheet();

@@ -1,12 +1,13 @@
-# Row-Level Security and database permissions (v3.1)
+# Row-Level Security and database permissions
 
-This is the current picture for the **multi-business schema** (the v3.1
-migration chain: consolidated baseline, then the two v3 migrations). It
+This is the current picture for the **multi-business schema** (the v3.3 chain
+of eight migrations: consolidated baseline, two v3/v3.1, four v3.2 and one
+v3.3). It
 supersedes the v1 single-business notes that used to live in
 `supabase/RLS.md`; those policies were dropped by S-20's contract phase.
 
 Prose here is a map, not the proof. Every claim below is asserted by the
-SQL suite (`supabase/tests/bahikhata_consolidated_tests.sql`, 23 sections, 22 policies;
+SQL suite (`supabase/tests/bahikhata_consolidated_tests.sql`, 25 sections, 24 policies;
 plus the ten archived v2 files), which runs via `npm run test:sql`
 against a scratch Postgres. The database is the source of truth; the UI
 permission matrix (`src/lib/permissions.ts`) only shapes what is shown.
@@ -113,6 +114,24 @@ Batch operations capped at 100 items per call. Atomic: all or nothing.
 - `bulk_delete_customers(business_id, ids, reason)`: SECURITY DEFINER, Owner only (`42501`). Returns `{count, transactions, log_ids}`.
 - `bulk_restore_deleted(log_ids)`: SECURITY DEFINER, Owner only (`42501`). Returns `{count}`.
 
+## v3.3.0 additions
+
+These apply to signed-in users. Administrator sessions and `restore_deleted()`
+pass, and a stored value is checked only when it is new or changed.
+
+- **`import_runs`:** one row per finished import. Members read, Editors and
+  Owners insert, no client updates or deletes.
+- **`import_entries`** (SECURITY INVOKER, Editor or Owner): the whole import in
+  one transaction, refused if another import is running or finished after the
+  file was checked. `import_history` remains for the old client and calls it.
+- **Entries:** the database sets the status, authors and times. A voided entry
+  cannot be changed until it is restored, and an entry's id cannot change.
+- **Limits:** amounts, customer names, notes and dates have the app's limits.
+- **Customers:** `deleted_at` and `deleted_by` cannot be set directly.
+- **Businesses:** `owner_id` changes only through `transfer_ownership`.
+- **Invitations:** `invited_by` is the signed-in user. Removing a member revokes
+  the pending invitations to and from them.
+
 ## Permission matrix ↔ SQL agreement
 
 The three v3 actions are Owner-only and each has a suite section:
@@ -138,6 +157,6 @@ DATABASE_URL=postgresql://…/scratch npm run test:sql
 ```
 
 The runner installs a Supabase stub (auth schema + roles), applies the
-seven migrations in filename order, then runs the 23-section suite. It
+eight migrations in filename order, then runs the 25-section suite. It
 **must never** be pointed at a real Supabase project (the stub replaces
 roles and the `auth` schema). See `supabase/tests/README.md`.

@@ -49,8 +49,11 @@ const DeletedItemsPage = lazy(() =>
     default: m.DeletedItemsPage,
   })),
 );
+// Also fetched by ProtectedRoute while signed in, so that an offline
+// sign-out can still show the page.
+const loadLogin = () => import( "@/pages/Login");
 const LoginPage = lazy(() =>
-  import( "@/pages/Login").then((m) => ({
+  loadLogin().then((m) => ({
     default: m.LoginPage,
   })),
 );
@@ -116,7 +119,7 @@ export default function App() {
                       element={<UiGallery />}
                     />
                   )}
-                  <Route element={<ProtectedRoute />}>
+                  <Route element={<ProtectedRoute preload={loadLogin} />}>
                     {/* Onboarding sits outside the shell — no sidebar while setting up */}
                     <Route
                       path={routePatterns.onboardingBusiness}

@@ -32,7 +32,6 @@ export function MembershipErrorScreen({
           onRetry={onRetry}
         />
       </div>
-      {/* A failed call usually still clears the local session; with an expired token it can stay. */}
       <Button variant="outline" onClick={() => void signOut().catch(() => {})}>
         Sign out
       </Button>

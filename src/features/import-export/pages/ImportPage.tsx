@@ -18,7 +18,7 @@ import {
   useImportHistory,
   useRefreshImportedLists,
 } from "../hooks";
-import { getRecordedEntries } from "../api";
+import { getLastImport, getRecordedEntries } from "../api";
 import {
   buildReview,
   fileRange,
@@ -33,7 +33,7 @@ import {
 // validated and compared with the ledger before anything is written,
 // the review shows what will be added, skipped or changed (R7), a
 // partial import is an explicit choice, and the commit is
-// ONE atomic RPC (migration 0008) — it imports everything or nothing,
+// ONE atomic RPC (import_entries) — it saves everything or nothing,
 // though a lost reply leaves unknown which (R8).
 //
 // All v1 import rules stay in force through the shared v1 parser
@@ -77,10 +77,13 @@ export function ImportPage() {
     parsed: ParsedFile;
     review: ImportReview;
     balances: Record<string, number>;
+    lastImport: number | null;
   } | null>(null);
   const [choices, setChoices] = useState<Choices>(new Map());
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [checkedAgain, setCheckedAgain] = useState(false);
+  const [checkedAfter, setCheckedAfter] = useState<"lost" | "refused" | null>(
+    null,
+  );
 
   const selection = useMemo(
     () => loaded && selectRows(loaded.review, choices, loaded.balances),
@@ -118,9 +121,9 @@ export function ImportPage() {
   }
 
   /** Reads the ledger fresh and compares the file with it. */
-  async function compareWithLedger(
-    parsed: ParsedFile,
-  ): Promise<{ review: ImportReview; balances: Record<string, number> }> {
+  async function compareWithLedger(parsed: ParsedFile) {
+    // Before the other reads, so an import finishing during them is refused.
+    const lastImport = await getLastImport(businessId);
     const range = fileRange(parsed.validRows);
     const [customers, balances, entries] = await Promise.all([
       customersQuery.refetch(),
@@ -128,7 +131,8 @@ export function ImportPage() {
       range ? getRecordedEntries(businessId, range) : [],
     ]);
     if (customers.error) throw customers.error;
-    return { review: buildReview(parsed, customers.data ?? [], entries), balances };
+    const review = buildReview(parsed, customers.data ?? [], entries);
+    return { review, balances, lastImport };
   }
 
   async function handleFile(file: File) {
@@ -168,13 +172,14 @@ export function ImportPage() {
       setChecking(false);
     }
     setChoices(new Map());
-    setCheckedAgain(false);
+    setCheckedAfter(null);
     setFileName(file.name);
     setStep("review");
   }
 
   async function runImport() {
-    if (!selection || selection.rows.length === 0 || selection.undecided > 0) return;
+    if (!loaded || !selection || selection.undecided > 0) return;
+    if (selection.rows.length + selection.updates.length === 0) return;
     setOutcome(null);
     setStep("importing");
     try {
@@ -188,6 +193,8 @@ export function ImportPage() {
           occurred_at: row.date,
           note: row.note,
         })),
+        updates: selection.updates,
+        lastImport: loaded.lastImport,
       });
       setStep("done");
     } catch (err) {
@@ -196,7 +203,7 @@ export function ImportPage() {
       const error = toAppError(err);
       setOutcome(
         error.answered || error.code === "forbidden"
-          ? { kind: "refused", message: error.message }
+          ? { kind: "refused", message: error.message, answered: error.answered }
           : { kind: "unknown", checking: false, failed: false },
       );
     }
@@ -207,18 +214,27 @@ export function ImportPage() {
   async function checkAgain() {
     if (!loaded) return;
     setStep("importing");
-    setOutcome({ kind: "unknown", checking: true, failed: false });
+    // A refusal stays on screen while checking: nothing about it was lost.
+    setOutcome((current) =>
+      current?.kind === "refused"
+        ? { ...current, checking: true, failed: false }
+        : { kind: "unknown", checking: true, failed: false },
+    );
     refreshLists();
     try {
       const fresh = await compareWithLedger(loaded.parsed);
       setLoaded({ parsed: loaded.parsed, ...fresh });
     } catch {
-      setOutcome({ kind: "unknown", checking: false, failed: true });
+      setOutcome((current) =>
+        current?.kind === "refused"
+          ? { ...current, checking: false, failed: true }
+          : { kind: "unknown", checking: false, failed: true },
+      );
       return;
     }
     // The rows these belonged to may have moved to another group.
     setChoices(new Map());
-    setCheckedAgain(true);
+    setCheckedAfter(outcome?.kind === "refused" ? "refused" : "lost");
     setOutcome(null);
     setStep("review");
   }
@@ -344,7 +360,7 @@ export function ImportPage() {
           onChoose={choose}
           onImport={() => void runImport()}
           onReset={reset}
-          checkedAgain={checkedAgain}
+          checkedAfter={checkedAfter}
           onCheckAgain={() => void checkAgain()}
         />
       )}
@@ -360,8 +376,9 @@ export function ImportPage() {
             />
           ) : (
             <p role="status">
-              Importing {selection?.rows.length ?? 0} transactions
-              across {selection?.customers.length ?? 0} customers…
+              {selection && selection.rows.length === 0
+                ? `Updating ${selection.updates.length} ${selection.updates.length === 1 ? "entry" : "entries"}…`
+                : `Importing ${selection?.rows.length ?? 0} transactions across ${selection?.customers.filter((c) => c.transactions > 0).length ?? 0} customers…`}
             </p>
           )}
         </section>
@@ -383,6 +400,13 @@ export function ImportPage() {
               Created {importMutation.data.customers_created} new
               customers.
             </li>
+            {importMutation.data.transactions_updated > 0 && (
+              <li>
+                {importMutation.data.transactions_updated === 1
+                  ? "1 entry updated."
+                  : `${importMutation.data.transactions_updated} entries updated.`}
+              </li>
+            )}
             {loaded.review.invalidRows.length > 0 && (
               <li>
                 {loaded.review.invalidRows.length} row(s) were skipped due to

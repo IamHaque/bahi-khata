@@ -32,7 +32,7 @@ describe("readAllPages", () => {
   it("returns every row once, in order, under a server limit of 2", async () => {
     const { fetchPage, starts } = server(numbers(5), 2);
     await expect(readAllPages(fetchPage)).resolves.toEqual(numbers(5));
-    expect(starts).toEqual([0, 2, 4]);
+    expect(starts).toEqual([0, 1, 2, 3]);
   });
 
   it("does not take a page shorter than requested as the end", async () => {
@@ -59,12 +59,39 @@ describe("readAllPages", () => {
   });
 
   it("rejects when the total changes between pages", async () => {
-    const fetchPage = scripted(page([1, 2], 5), page([3, 4], 6));
+    const fetchPage = scripted(page([1, 2], 5), page([2, 3], 6));
     await expect(readAllPages(fetchPage)).rejects.toThrow("The list changed");
   });
 
   it("rejects an empty page before the total", async () => {
     const fetchPage = scripted(page([1, 2], 5), page([], 5));
+    await expect(readAllPages(fetchPage)).rejects.toThrow("The list changed");
+  });
+
+  it("rejects when a delete and an insert move the rows between pages", async () => {
+    const rows = numbers(5);
+    const { fetchPage } = server(rows, 2);
+    const changing = async (from: number, to: number) => {
+      const answer = await fetchPage(from, to);
+      if (from === 0) rows.splice(0, rows.length, 2, 3, 4, 5, 6);
+      return answer;
+    };
+    await expect(readAllPages(changing)).rejects.toThrow("The list changed");
+  });
+
+  it("keeps reading when both happened before the edge", async () => {
+    const rows = numbers(5);
+    const { fetchPage } = server(rows, 2);
+    const changing = async (from: number, to: number) => {
+      const answer = await fetchPage(from, to);
+      if (from === 0) rows.splice(0, 1, 0);
+      return answer;
+    };
+    await expect(readAllPages(changing)).resolves.toEqual(numbers(5));
+  });
+
+  it("rejects a page that holds only the repeated row", async () => {
+    const fetchPage = scripted(page([1, 2], 5), page([2], 5));
     await expect(readAllPages(fetchPage)).rejects.toThrow("The list changed");
   });
 

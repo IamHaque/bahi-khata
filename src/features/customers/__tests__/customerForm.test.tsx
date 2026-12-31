@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes, useLocation } from "react-router-dom";
@@ -494,6 +495,25 @@ describe("S-29 customer form", () => {
     expect(
       (within(dialog).getByLabelText("Name") as HTMLInputElement).value,
     ).toBe("Asha Verma");
+  });
+
+  it("says nothing was saved when Save is pressed offline, and keeps the values (R20)", async () => {
+    renderPage();
+    await screen.findByText("Rahim Uddin");
+    const dialog = await openAddDialog();
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Asha Verma");
+
+    onlineManager.setOnline(false);
+    await userEvent.keyboard("{Enter}");
+
+    expect(
+      await within(dialog).findByText(
+        "You are offline. Nothing was saved. Check your connection and try again.",
+      ),
+    ).toBeTruthy();
+    expect((within(dialog).getByLabelText("Name") as HTMLInputElement).value).toBe("Asha Verma");
+    expect(customersApi.createCustomer).not.toHaveBeenCalled();
+    onlineManager.setOnline(true);
   });
 
   it("gives a Viewer no entry point to the dialog", async () => {

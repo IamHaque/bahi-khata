@@ -10,7 +10,7 @@ import {
 } from "@/features/transactions/api";
 import { AppError } from "@/lib/AppError";
 import { readAllPages } from "@/lib/readAllPages";
-import { csvNumber, downloadCsv, toCsv } from "./csv";
+import { csvNumber, csvPhone, downloadCsv, toCsv } from "./csv";
 
 // S-39 — every export downloads EXACTLY what the current filters match,
 // never just the visible page: the reads page through the server in
@@ -38,7 +38,7 @@ const CUSTOMER_HEADERS = ["name", "phone", "balance", "last_activity", "created"
 function customerCells(row: CustomerListRow) {
   return [
     row.name,
-    row.phone ?? "",
+    csvPhone(row.phone ?? ""),
     csvNumber(row.balance),
     row.last_activity ?? "",
     row.created_at,
@@ -133,7 +133,7 @@ async function readWholeList<T extends { id: string }>(
     onProgress(from + page.rows.length, page.total);
     total = page.total;
     return { data: page.rows, error: null, count: page.total };
-  });
+  }, undefined, 0); // pages here are numbered, so they cannot overlap
   // A missing count arrives as 0 and would end the read after one page.
   if (rows.length !== total) throw incompleteBackup();
   assertUniqueIds(rows);
@@ -194,7 +194,7 @@ export async function downloadBusinessBackup(
       row.email ?? "",
       row.address ?? "",
       row.alternate_contact_name ?? "",
-      row.alternate_contact_phone ?? "",
+      csvPhone(row.alternate_contact_phone ?? ""),
       row.notes ?? "",
       (row.tags ?? []).join(", "),
       row.archived_at ?? "",
@@ -206,7 +206,7 @@ export async function downloadBusinessBackup(
       ...transactionCells(row),
       row.id,
       row.customer_id,
-      row.customer.phone ?? "",
+      csvPhone(row.customer.phone ?? ""),
       row.void_reason ?? "",
     ]),
   );

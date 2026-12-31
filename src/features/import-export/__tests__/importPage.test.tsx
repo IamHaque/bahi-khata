@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
@@ -11,6 +11,7 @@ import { paths, routePatterns } from "@/lib/paths";
 import { ImportPage } from "@/features/import-export/pages/ImportPage";
 import type { Memberships } from "@/features/business/api";
 import type { RecordedEntry } from "@/features/import-export/matchImport";
+import type { ImportPlan } from "@/features/import-export/api";
 
 // S-38 — the four-step CSV import: whole-file validation before
 // anything is written, per-customer preview, invalid rows with number
@@ -21,6 +22,7 @@ const importApi = vi.hoisted(() => ({
   getImportCustomers: vi.fn(),
   importHistory: vi.fn(),
   getRecordedEntries: vi.fn(),
+  getLastImport: vi.fn(),
 }));
 const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));
 const transactionsApi = vi.hoisted(() => ({
@@ -42,7 +44,7 @@ const server = vi.hoisted(() => ({
     archived_at: string | null;
   }>,
   balances: {} as Record<string, number>,
-  result: { customers_created: 1, transactions_created: 2 },
+  result: { customers_created: 1, transactions_created: 2, transactions_updated: 0 },
   importError: null as Error | null,
   recorded: [] as RecordedEntry[],
 }));
@@ -117,12 +119,13 @@ beforeEach(() => {
     },
   ];
   server.balances = { c1: 5000 };
-  server.result = { customers_created: 1, transactions_created: 2 };
+  server.result = { customers_created: 1, transactions_created: 2, transactions_updated: 0 };
   server.importError = null;
   server.recorded = [];
   vi.clearAllMocks();
 
   importApi.getRecordedEntries.mockImplementation(async () => server.recorded);
+  importApi.getLastImport.mockImplementation(async () => null);
   importApi.getImportCustomers.mockImplementation(async () => server.customers);
   importApi.importHistory.mockImplementation(async () => {
     if (server.importError) throw server.importError;
@@ -530,7 +533,7 @@ describe("ImportPage review step (R7)", () => {
     expect(
       document.getElementById(importButton().getAttribute("aria-describedby")!)
         ?.textContent,
-    ).toBe("Choose Add as new or Skip for 1 changed row first.");
+    ).toBe("Choose Update, Add as new or Skip for 1 changed row first.");
 
     await userEvent.click(skip);
     expect(screen.getByText(NOTHING_NEW)).toBeTruthy();
@@ -833,7 +836,7 @@ const checkAgain = async () =>
 describe("ImportPage unknown outcome (R8)", () => {
   afterEach(() => onlineManager.setOnline(true));
 
-  it("sends an import clicked while offline, and reports it as unknown", async () => {
+  it("does not send an import clicked while offline, and reports it as unknown", async () => {
     server.importError = new AppError("network", "Network error.");
     renderPage();
     await uploadLines(THREE);
@@ -846,7 +849,7 @@ describe("ImportPage unknown outcome (R8)", () => {
     expect(
       await screen.findByRole("button", { name: "Check again" }),
     ).toBeTruthy();
-    expect(importApi.importHistory).toHaveBeenCalledTimes(1);
+    expect(importApi.importHistory).not.toHaveBeenCalled();
   });
 
   it("says a check made while offline could not read the ledger", async () => {
@@ -1002,5 +1005,167 @@ describe("ImportPage unknown outcome (R8)", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: customerKeys.all("b1") });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: transactionKeys.all("b1") });
     invalidate.mockRestore();
+  });
+});
+
+const REFUSAL =
+  "Another import finished after you checked this file. Check it again.";
+const CHANGED_FILE = [HEADER, `${ASHA},charge,1600,2024-01-15,Milk`];
+const sentPlan = () => importApi.importHistory.mock.calls[0]![1] as ImportPlan;
+
+describe("ImportPage update and overlap (R16, R17)", () => {
+  it("offers Update first on a clear row and not on an unclear one", async () => {
+    server.recorded = [entry()];
+    renderPage();
+    await uploadLines(CHANGED_FILE);
+
+    const choice = await screen.findByRole("group", { name: "Row 2: what to do" });
+    expect(
+      within(choice).getAllByRole("button").map((b) => b.textContent),
+    ).toEqual(["Update", "Add as new", "Skip"]);
+    expect(button("Update all")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Update changes the recorded entry and keeps its old values in the history. Add as new keeps the recorded entry, so both will count. Skip leaves your ledger as it is.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Choose Update, Add as new or Skip for 1 changed row first."),
+    ).toBeTruthy();
+  });
+
+  it("hides Update and Update all when every row is unclear", async () => {
+    server.recorded = [entry(), entry({ id: "t2", amount: 1550 })];
+    renderPage();
+    await uploadLines(CHANGED_FILE);
+
+    const choice = await screen.findByRole("group", { name: "Row 2: what to do" });
+    expect(
+      within(choice).getAllByRole("button").map((b) => b.textContent),
+    ).toEqual(["Add as new", "Skip"]);
+    expect(button("Update all")).toBeNull();
+  });
+
+  it("leaves unclear rows undecided on Update all", async () => {
+    server.recorded = [entry(), entry({ id: "t2", amount: 75, note: "Eggs", occurred_at: iso(25) })];
+    renderPage();
+    await uploadLines([
+      HEADER,
+      `${ASHA},charge,1600,2024-01-15,Milk`,
+      `${ASHA},charge,80,2024-01-25,Eggs`,
+      `${ASHA},charge,90,2024-01-25,Eggs`,
+    ]);
+    await userEvent.click(await screen.findByRole("button", { name: "Update all" }));
+
+    expect(
+      screen.getByText("Choose Update, Add as new or Skip for 2 changed rows first."),
+    ).toBeTruthy();
+    expect(screen.getByText("1 recorded entry will be updated.")).toBeTruthy();
+  });
+
+  it("sends chosen updates", async () => {
+    server.recorded = [entry()];
+    server.result = { customers_created: 0, transactions_created: 0, transactions_updated: 1 };
+    importApi.getLastImport.mockImplementation(async () => 7);
+    renderPage();
+    await uploadLines(CHANGED_FILE);
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+
+    expect(screen.getByText("1 recorded entry will be updated.")).toBeTruthy();
+    const summary = screen.getByRole("table", { name: "Per-customer summary" });
+    expect(within(summary).getByText("₹5,100.00")).toBeTruthy(); // 5000 + 100
+    await userEvent.click(screen.getByRole("button", { name: "Update 1 entry" }));
+
+    expect(sentPlan().transactions).toEqual([]);
+    expect(sentPlan().lastImport).toBe(7);
+    expect(sentPlan().updates).toEqual([
+      {
+        id: "t1",
+        old: { type: "charge", amount: 1500, occurred_at: iso(15), note: "Milk" },
+        new: { type: "charge", amount: 1600, occurred_at: iso(15), note: "Milk" },
+      },
+    ]);
+    expect(await screen.findByText("1 entry updated.")).toBeTruthy();
+  });
+
+  it("names both counts on the button", async () => {
+    server.recorded = [entry()];
+    renderPage();
+    await uploadLines([...CHANGED_FILE, BREAD]);
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+
+    expect(button("Import 1 and update 1")).toBeTruthy();
+  });
+
+  it("reads the last import before the recorded entries, on every check", async () => {
+    server.importError = new AppError("network", "Network error.");
+    renderPage();
+    await fileInput();
+    // The page reads the customers once on opening.
+    await waitFor(() => expect(importApi.getImportCustomers).toHaveBeenCalled());
+
+    async function readsWait(start: () => Promise<unknown>) {
+      let reply: () => void = () => {};
+      importApi.getLastImport.mockImplementationOnce(
+        () => new Promise<null>((resolve) => (reply = () => resolve(null))),
+      );
+      importApi.getRecordedEntries.mockClear();
+      importApi.getImportCustomers.mockClear();
+      await start();
+      expect(importApi.getRecordedEntries).not.toHaveBeenCalled();
+      expect(importApi.getImportCustomers).not.toHaveBeenCalled();
+      reply();
+      await waitFor(() => expect(importApi.getRecordedEntries).toHaveBeenCalled());
+      expect(importApi.getImportCustomers).toHaveBeenCalled();
+    }
+
+    await readsWait(() => uploadLines(THREE));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import 3 transactions" }),
+    );
+    await readsWait(checkAgain);
+    expect(await screen.findByText(CHECKED)).toBeTruthy();
+  });
+
+  it("says it is updating, not importing, when nothing is added", async () => {
+    server.recorded = [entry()];
+    importApi.importHistory.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    await uploadLines(CHANGED_FILE);
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await userEvent.click(screen.getByRole("button", { name: "Update 1 entry" }));
+
+    expect(screen.getByRole("status").textContent).toBe("Updating 1 entry…");
+  });
+
+  it("keeps the refusal on screen when the check after it fails", async () => {
+    await importThree(new AppError("unknown", REFUSAL, { answered: true }));
+    importApi.getRecordedEntries.mockRejectedValueOnce(new Error("lost"));
+    await checkAgain();
+
+    expect(await screen.findByText(CHECK_FAILED)).toBeTruthy();
+    expect(screen.getByText(new RegExp(REFUSAL))).toBeTruthy();
+    expect(button("Check again")).toHaveProperty("disabled", false);
+    expect(screen.queryByText(LOST)).toBeNull();
+  });
+
+  it("asks to check again when another import finished first", async () => {
+    await importThree(new AppError("unknown", REFUSAL, { answered: true }));
+
+    expect(await screen.findByText(new RegExp(REFUSAL))).toBeTruthy();
+    server.importError = null;
+    importApi.getLastImport.mockImplementation(async () => 8);
+    await checkAgain();
+    const note = await screen.findByText("Your ledger was checked again.");
+    expect(document.activeElement).toBe(note.parentElement);
+    expect(screen.queryByText(CHECKED)).toBeNull();
+    expect(screen.queryByText(SLOW)).toBeNull();
+    expect(button("Check again")).toBeNull();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Import 3 transactions" }),
+    );
+
+    expect(importApi.getLastImport).toHaveBeenCalledTimes(2);
+    expect((importApi.importHistory.mock.calls[1]![1] as ImportPlan).lastImport).toBe(8);
   });
 });

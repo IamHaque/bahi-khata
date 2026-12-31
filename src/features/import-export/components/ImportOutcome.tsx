@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 
 export type Outcome =
-  | { kind: "refused"; message: string }
+  /** `answered`: the database refused it, so the ledger may have moved on. */
+  | { kind: "refused"; message: string; answered: boolean; checking?: boolean; failed?: boolean }
   | { kind: "unknown"; checking: boolean; failed: boolean };
 
 /** An import that did not report success: refused, or its reply was lost. */
@@ -23,9 +24,19 @@ export function ImportOutcome({
           {outcome.message} — nothing was imported; the whole file was rolled
           back.
         </p>
-        <div className="flex gap-3">
-          <Button onClick={onRetry}>Try again</Button>
-          <Button variant="outline" onClick={onBack}>
+        {outcome.failed && (
+          <p role="alert" className="text-destructive">
+            Could not read your ledger. Check the connection and try again.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-3">
+          {outcome.answered && (
+            <Button onClick={onCheckAgain} disabled={outcome.checking}>
+              Check again
+            </Button>
+          )}
+          <Button onClick={onRetry} disabled={outcome.checking}>Try again</Button>
+          <Button variant="outline" onClick={onBack} disabled={outcome.checking}>
             Back to review
           </Button>
         </div>

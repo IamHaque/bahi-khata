@@ -284,6 +284,20 @@ describe("downloadBusinessBackup (S-39)", () => {
     ]);
   });
 
+  it("writes plain + phone numbers as typed in all three phone columns (R23)", async () => {
+    const phone = "+880 1711-000000";
+    serve(
+      [{ ...customerRow("A"), phone, alternate_contact_phone: phone }],
+      [],
+      [{ ...entry("t1"), customer: { id: "c1", name: "A", phone }, note: "+880" }],
+    );
+
+    await downloadBusinessBackup("b1", () => {});
+
+    expect(lines(0)[1]!.split(",").filter((cell) => cell === phone)).toHaveLength(2);
+    expect(lines(1)[1]!.split(",")).toEqual(expect.arrayContaining([phone, "'+880"]));
+  });
+
   it("asks for the server's own page size when it gives fewer rows", async () => {
     serve([], [], []);
     vi.mocked(queryTransactions)

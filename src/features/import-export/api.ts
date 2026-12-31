@@ -7,7 +7,7 @@ import type { RecordedEntry } from "./matchImport";
 // against — the recorded entries in the file's dates, and every
 // customer of THIS business (archived included: an archived match is a
 // row error, never a silent skip) — and the ONE atomic import RPC
-// (migration 0008) that either imports the whole file or nothing at all.
+// (import_entries) that either saves everything sent or nothing at all.
 
 async function guard<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -29,7 +29,7 @@ export interface ImportCustomer {
  * Every customer of the business for the import's name+phone matching.
  * Archived rows are included on purpose (their matches must be
  * reported, not imported); deleted rows are gone for good. Oldest
- * first, because import_history picks the oldest match.
+ * first, because import_entries picks the oldest match.
  */
 export async function getImportCustomers(
   businessId: string,
@@ -83,20 +83,49 @@ export interface ImportTransaction {
   note: string;
 }
 
+/** The newest finished import; import_entries refuses a review older than it. */
+export async function getLastImport(businessId: string): Promise<number | null> {
+  return guard(async () => {
+    const { data, error } = await supabase
+      .from("import_runs")
+      .select("id")
+      .eq("business_id", businessId)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw error;
+    return data ? Number(data.id) : null;
+  });
+}
+
+type EntryValues = Pick<RecordedEntry, "type" | "amount" | "occurred_at" | "note">;
+
+export interface ImportUpdate {
+  id: string;
+  /** As reviewed: the import is refused if the entry no longer matches. */
+  old: EntryValues;
+  new: EntryValues;
+}
+
 export interface ImportPlan {
   /** Only the NEW customers to create; matches are resolved server-side. */
   customers: Array<{ name: string; phone: string }>;
   transactions: ImportTransaction[];
+  updates: ImportUpdate[];
+  /** getLastImport, read before the review. */
+  lastImport: number | null;
 }
 
 export interface ImportResult {
   customers_created: number;
   transactions_created: number;
+  transactions_updated: number;
 }
 
 /**
- * S-38 — the whole file in one call: migration 0008's import_history
- * RPC re-does the name+phone matching inside this business and inserts
+ * S-38 — the whole file in one call: the import_entries RPC re-does the
+ * name+phone matching inside this business and inserts and updates
  * everything (or nothing — any error rolls the whole import back, the
  * new customers included).
  */
@@ -105,10 +134,12 @@ export async function importHistory(
   plan: ImportPlan,
 ): Promise<ImportResult> {
   return guard(async () => {
-    const { data, error } = await supabase.rpc("import_history", {
+    const { data, error } = await supabase.rpc("import_entries", {
       p_business_id: businessId,
       p_customers: plan.customers,
       p_transactions: plan.transactions,
+      p_updates: plan.updates,
+      p_last_import: plan.lastImport,
     });
 
     if (error) throw error;
@@ -117,6 +148,7 @@ export async function importHistory(
     return {
       customers_created: Number(row.customers_created ?? 0),
       transactions_created: Number(row.transactions_created ?? 0),
+      transactions_updated: Number(row.transactions_updated ?? 0),
     };
   });
 }

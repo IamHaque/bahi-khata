@@ -28,8 +28,9 @@ export function ChangedRows({
 }) {
   if (rows.length === 0) return null;
   // Every changed row, shown or not.
-  const chooseAll = (choice: Choice) =>
-    onChoose(rows.map(({ row }) => row.rowNumber), choice);
+  const chooseAll = (choice: Choice, from = rows) =>
+    onChoose(from.map(({ row }) => row.rowNumber), choice);
+  const clear = rows.filter(({ unclear }) => !unclear);
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
@@ -41,10 +42,16 @@ export function ChangedRows({
         do with each one.
       </p>
       <p>
-        Add as new keeps the recorded entry, so both will count. Skip leaves your
-        ledger as it is; you can correct the entry in the customer's ledger.
+        Update changes the recorded entry and keeps its old values in the
+        history. Add as new keeps the recorded entry, so both will count. Skip
+        leaves your ledger as it is.
       </p>
       <div className="mt-3 flex flex-wrap gap-3">
+        {clear.length > 0 && (
+          <Button variant="outline" onClick={() => chooseAll("update", clear)}>
+            Update all
+          </Button>
+        )}
         <Button variant="outline" onClick={() => chooseAll("add")}>
           Add all as new
         </Button>
@@ -107,6 +114,11 @@ export function ChangedRows({
                       if (picked) onChoose([row.rowNumber], picked);
                     }}
                   >
+                    {!unclear && (
+                      <ToggleGroupItem value="update" className={CHOICE_ITEM}>
+                        Update
+                      </ToggleGroupItem>
+                    )}
                     <ToggleGroupItem value="add" className={CHOICE_ITEM}>
                       Add as new
                     </ToggleGroupItem>

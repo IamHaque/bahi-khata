@@ -65,11 +65,12 @@ export function useCustomerList(
   });
 }
 
-export function useCustomer(id: string, businessId: string, options?: { enabled?: boolean }) {
+/** An empty id (no filter, nothing picked yet) is never fetched. */
+export function useCustomer(id: string, businessId: string) {
   return useQuery({
     queryKey: customerKeys.detail(id, businessId),
     queryFn: () => getCustomer(id, businessId),
-    enabled: options?.enabled ?? true,
+    enabled: id !== "",
   });
 }
 

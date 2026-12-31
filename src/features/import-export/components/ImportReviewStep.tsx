@@ -17,8 +17,8 @@ interface ImportReviewStepProps {
   onChoose: (rowNumbers: number[], choice: Choice) => void;
   onImport: () => void;
   onReset: () => void;
-  /** True once "Check again" rebuilt this review after a lost reply. */
-  checkedAgain: boolean;
+  /** Set once "Check again" rebuilt this review: what it followed. */
+  checkedAfter: "lost" | "refused" | null;
   onCheckAgain: () => void;
 }
 
@@ -30,7 +30,7 @@ export function ImportReviewStep({
   onChoose,
   onImport,
   onReset,
-  checkedAgain,
+  checkedAfter,
   onCheckAgain,
 }: ImportReviewStepProps) {
   const reasonId = useId();
@@ -39,25 +39,29 @@ export function ImportReviewStep({
   useEffect(() => noteRef.current?.focus(), []);
   const { match, range, customersByKey } = review;
   const { rows, undecided } = selection;
+  const updating = selection.updates.length;
   const allInvalid =
     match.recorded.length + match.changed.length + match.fresh.length === 0;
-  const nothingNew = !allInvalid && rows.length === 0 && undecided === 0;
+  const nothingNew =
+    !allInvalid && rows.length === 0 && updating === 0 && undecided === 0;
   const canImport = !allInvalid && !nothingNew;
   const names = new Map([...customersByKey.values()].map((c) => [c.id, c.name]));
 
   return (
     <section className="space-y-4">
-      {checkedAgain && (
+      {checkedAfter && (
         <div
           ref={noteRef}
           tabIndex={-1}
           className="space-y-2 rounded-lg border border-border bg-card p-4 text-sm text-foreground"
         >
           <p>
-            Your ledger was checked again. Rows saved by the earlier try are
-            under Already recorded.
+            Your ledger was checked again.
+            {/* A refused try saved nothing. */}
+            {checkedAfter === "lost" &&
+              " Rows saved by the earlier try are under Already recorded."}
           </p>
-          {canImport && (
+          {checkedAfter === "lost" && canImport && (
             <>
               <p>
                 A slow import may still be finishing. Wait a minute and check
@@ -127,7 +131,7 @@ export function ImportReviewStep({
         </p>
         {undecided > 0 && (
           <p id={reasonId} className="text-muted-foreground">
-            Choose Add as new or Skip for {undecided} changed{" "}
+            Choose Update, Add as new or Skip for {undecided} changed{" "}
             {undecided === 1 ? "row" : "rows"} first.
           </p>
         )}
@@ -140,7 +144,11 @@ export function ImportReviewStep({
             disabled={undecided > 0}
             aria-describedby={undecided > 0 ? reasonId : undefined}
           >
-            Import {rows.length} {rows.length === 1 ? "transaction" : "transactions"}
+            {updating === 0
+              ? `Import ${rows.length} ${rows.length === 1 ? "transaction" : "transactions"}`
+              : rows.length > 0
+                ? `Import ${rows.length} and update ${updating}`
+                : `Update ${updating} ${updating === 1 ? "entry" : "entries"}`}
           </Button>
         )}
         <Button variant="outline" onClick={onReset}>

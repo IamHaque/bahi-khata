@@ -858,3 +858,19 @@ describe("S-39 export CSV on the transactions list", () => {
     ).toBeNull();
   });
 });
+
+describe("Transactions customer filter lookup", () => {
+  it("asks for no customer when no filter is set", async () => {
+    customersApi.getCustomer.mockClear();
+    renderPage();
+    await screen.findAllByText("Rice for the month");
+    expect(customersApi.getCustomer).not.toHaveBeenCalled();
+  });
+
+  it("names the filtered customer in the chip", async () => {
+    customersApi.getCustomer.mockClear();
+    renderPage(`${paths.transactions("b1")}?customer=c1`);
+    expect((await screen.findAllByText("Customer: Asha Verma")).length).toBeGreaterThan(0);
+    expect(customersApi.getCustomer).toHaveBeenCalledWith("c1", "b1");
+  });
+});

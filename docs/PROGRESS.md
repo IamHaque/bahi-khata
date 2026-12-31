@@ -1785,3 +1785,17 @@ PR #8 merged the verified patch into `master` as `64037fc`; owner acceptance is
 recorded in `14e5289` per owner statement. GitHub CI passed on `master` at
 `64037fc` and its Vercel production deployment is live, per owner statement;
 the agent did not inspect CI or production, and no database change was made.
+
+## v3.3.0 — database rules, import update, offline message
+
+Branch: `feature/v3.3.0-database`. Not merged or deployed.
+
+| Part | Commits | Result when committed |
+|---|---|---|
+| Client fixes (offline message, CSV, search, sign-out, lists) | `e7b28ca`, `635fbdb` | Type check and lint passed |
+| Database rules and faster import | `cc3338c`, `ad3c223`, `fc36df9` | SQL tests and concurrency cases passed; 10,000-row import 998 ms (existing customers) and 1184 ms (new) on a local database |
+| Import "Update" and refusals | `69e3caa`, `ffdc530` | Import, CSV, accessibility and scoping tests 190/190; type check, lint and build passed |
+
+Still open: `v33_precheck.sql` on a restored copy of production, the rollout in
+[MANUAL_STEPS.md](MANUAL_STEPS.md), and the checks on a real phone and the live
+site.

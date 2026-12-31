@@ -58,6 +58,7 @@ export function occurredAtFrom(
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const MAX_AMOUNT = 999_999_999.99;
+export const MAX_NOTE_LENGTH = 500;
 
 export const amountField = z
   .number({ error: "Amount is required" })
@@ -84,7 +85,7 @@ export const transactionSchema = z.object({
     .refine((value) => value === "" || HHMM.test(value), {
       message: "Time must be HH:MM",
     }),
-  note: z.string().max(500, "Note must be 500 characters or fewer"),
+  note: z.string().max(MAX_NOTE_LENGTH, `Note must be ${MAX_NOTE_LENGTH} characters or fewer`),
 });
 
 export type TransactionForm = z.infer<typeof transactionSchema>;

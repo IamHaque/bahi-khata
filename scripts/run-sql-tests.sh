@@ -44,6 +44,12 @@ echo "==> installing the Supabase stub"
 
 echo "==> applying migrations in filename order"
 for f in $(ls supabase/migrations/*.sql | sort); do
+  # From v3.3 on a migration grants authenticated its own table reads, table adds and function calls.
+  if [[ "$f" == *_v33_* ]]; then
+    for rights in "select, insert on tables" "execute on functions"; do
+      "${PSQL[@]}" -c "alter default privileges for role postgres in schema public revoke $rights from authenticated"
+    done
+  fi
   echo "    $f"
   "${PSQL[@]}" -f "$f" >/dev/null
 done
@@ -57,3 +63,6 @@ else
   echo "==> SQL tests FAILED"
   exit 1
 fi
+
+# The cases one transaction cannot show: races, and the import time limit.
+BAHIKHATA_SQL_RUNNER=1 DATABASE_URL="$DATABASE_URL" bash scripts/run-sql-concurrency-tests.sh

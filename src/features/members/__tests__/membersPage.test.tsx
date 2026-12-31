@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { Route, Routes } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { renderApp } from "@/test/app-render";
@@ -169,6 +170,24 @@ describe("S-22 member list", () => {
     // its place.
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByText("EE")).toBeTruthy();
+  });
+});
+
+describe("offline (R20)", () => {
+  it("says nothing was saved when a role change is pressed offline", async () => {
+    const error = vi.spyOn(toast, "error");
+    renderMembers();
+    const button = await screen.findByRole("button", { name: "Change to Viewer" });
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        "You are offline. Nothing was saved. Check your connection and try again.",
+      ),
+    );
+    vi.restoreAllMocks();
   });
 });
 

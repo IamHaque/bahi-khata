@@ -27,6 +27,9 @@ const BROKEN_CONNECTION = /^(?:08|57P|PGRST00)/;
 const NETWORK_TEXT =
   /^(?:TypeError|AbortError|TimeoutError|FetchError|NetworkError)\b|failed to fetch|networkerror|load failed|timed? ?out|\babort/i;
 
+/** The refusal for a change made offline: nothing was sent. */
+export const OFFLINE_MESSAGE =
+  "You are offline. Nothing was saved. Check your connection and try again.";
 const NETWORK_MESSAGE = "Network error. Check your connection and try again.";
 
 interface SupabaseLikeError {

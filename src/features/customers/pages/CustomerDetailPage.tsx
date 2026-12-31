@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { toast } from "sonner";
 import { Archive, Trash2 } from "lucide-react";
 import type { RowAction } from "@/components/app/RowActions";
 import { EmptyState } from "@/components/app/EmptyState";
@@ -27,6 +26,7 @@ import { openTransactionSheet } from "@/features/transactions/sheetStore";
 import { formatDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import type { Customer } from "@/types";
+import { toastError } from "@/lib/toast";
 
 /**
  * S-30's archive column rides on the server row; the v1 `Customer`
@@ -150,8 +150,8 @@ export function CustomerDetailPage() {
   const handleRestoreCustomer = () => {
     void setArchived
       .mutateAsync({ id: customer.id, archived: false })
-      .catch(() => {
-        toast.error("Could not restore the customer. Try again.");
+      .catch((err) => {
+        toastError("restore the customer", err);
       });
   };
 

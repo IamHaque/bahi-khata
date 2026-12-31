@@ -107,6 +107,20 @@ describe("ChaseList component (L-13 / U-07)", () => {
     expect(await screen.findByText("no payments yet")).toBeTruthy();
   });
 
+  it("says once that history is unavailable, beside Retry (R27)", async () => {
+    vi.useRealTimers();
+    const request = vi.fn().mockResolvedValue({ data: null, error: new Error("Offline") });
+    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ in: request }) } as unknown as ReturnType<typeof supabase.from>);
+    renderChaseList({
+      businessId: "b1",
+      customers: ["c1", "c2", "c3"].map((id) => ({ id, name: id, balance: 500 })),
+    });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const message = screen.getByText("Payment history unavailable");
+    expect(message.parentElement).toBe(retry.parentElement);
+    for (const row of screen.getAllByRole("listitem")) expect(within(row).getByText("—")).toBeTruthy();
+  });
+
   it("does not report never paid while history is loading", () => {
     vi.mocked(supabase.from).mockReturnValue({ select: () => ({ in: () => new Promise(() => {}) }) } as unknown as ReturnType<typeof supabase.from>);
     renderChaseList({ businessId: "b1", customers: [{ id: "c1", name: "Debtor", balance: 500 }] });
