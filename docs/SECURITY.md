@@ -19,11 +19,21 @@ proved. This is not a claim about a penetration test.
 | 7 | A service-role key leaks into the repo or the client bundle | The app holds only the URL and a client-safe key; `.env` is ignored by git | `src/lib/__tests__/clientHygiene.test.tsx` (repo, built bundle, `.env.example`, local `.env`) |
 | 8 | Database access outside the API layer | `src/lib/supabase.ts` is imported only by `api.ts` files | Same test file |
 | 9 | User text run as HTML or script | React escaping; no `dangerouslySetInnerHTML`, `innerHTML` or `document.write` in `src/` | Same test file |
-| 10 | An exported CSV runs formulas in a spreadsheet | Dangerous cells are prefixed. A phone value made only of a leading `+`, digits, spaces, hyphens and brackets is not, so a spreadsheet may calculate it | `src/features/import-export/__tests__/csv.test.ts` |
+| 10 | An exported CSV runs formulas in a spreadsheet | Dangerous cells are prefixed. A phone value made only of a leading `+`, digits, spaces, hyphens and brackets is not, unless it has a hyphen and no spaced groups. One with spaced groups is left as typed and may still be calculated | `src/features/import-export/__tests__/csv.test.ts` |
 | 11 | Signed-out visitors browse app pages | `ProtectedRoute` sends them to sign-in | `src/features/business/__tests__/landingResolver.test.tsx` |
+| 12 | Error reports carry customer data | Each report is built from an allow list; no SDK; error messages are never sent | `src/lib/__tests__/errorReporting.test.ts` |
 
 Hiding controls by role in the UI is convenience only; the database is what
 refuses.
+
+## Error reporting
+
+Off unless `VITE_SENTRY_DSN` is set. An unexpected error sends Sentry: an event
+id, the time, platform and level, the app version, the build mode, the error
+type, where it was caught, the app and database error codes, the route pattern
+(never the address or its ids), and file, line and column positions in the
+app's own files. The browser's IP address and user agent reach Sentry with the
+request.
 
 ## Audit fields
 

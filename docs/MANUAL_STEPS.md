@@ -19,6 +19,13 @@ Procedures a person runs, with dashboard or CLI access.
    [README](../README.md).
 4. Set the history start date (below), then deploy.
 
+## Error reporting (optional)
+
+1. Create a free Sentry account and a browser JavaScript project. In the
+   project's Security & Privacy settings, turn on "Prevent Storing of IP
+   Addresses".
+2. Add `VITE_SENTRY_DSN` to the Vercel production environment and redeploy.
+
 ## Updating production with a new migration
 
 Do not merge to `master` until the migration is applied: merging deploys the

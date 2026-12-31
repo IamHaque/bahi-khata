@@ -33,6 +33,7 @@ cp .env.example .env
 | --- | --- |
 | `VITE_SUPABASE_URL` | Your Supabase project URL (`https://<project-ref>.supabase.co`) |
 | `VITE_SUPABASE_ANON_KEY` | The **anon/publishable** key: safe for browsers, the only key this app ever ships |
+| `VITE_SENTRY_DSN` | Optional. A Sentry project DSN; turns on [error reporting](docs/SECURITY.md#error-reporting) |
 
 Never put a service-role key anywhere in this repo; a test
 (`src/lib/__tests__/clientHygiene.test.tsx`) fails if one appears. See

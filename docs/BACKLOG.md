@@ -22,8 +22,8 @@ post-v3.1 pass. B-01, B-04, B-06 and B-09 are done and kept as history.
 | B-14 | Ownership transfer | v3.1 PRD 2.2 — a business could only lose Owner by deletion | **Done by S-74 (v3.2):** `transfer_ownership` RPC, `ownership_transfers` audit log, Make owner dialog with typed business name confirmation on `MembersPage`. |
 | B-15 | Playwright smoke suite | v3.1 PRD 2.2 — no end-to-end browser tests; the L-14 audit is a measurement script, not a fixture-driven test suite | A small Playwright project walking the 9.4 smoke checklist against a preview deployment + scratch DB would catch wiring regressions jsdom cannot. Requires a staging Supabase project and preview environment; never run end-to-end tests against production. |
 | B-16 | Bangla and Hindi translation | v3.1 Q-11 — out of scope for v3.1 | The font stack needs `Noto Sans Bengali` (and Devanagari for Hindi) plus numeral decisions (Latin digits vs native numerals in money columns); then i18n wiring for every string in the UI-CONTRACT tables. |
-| B-17 | Printable statement in the ledger style | S-39 statement is functional but predates the Ledger Page look (L-04 primitives) | Restyle the print CSS with `TotalsRule`/`LeaderRow`/the two-font system; keep the existing print-only colours. |
-| B-18 | WhatsApp reminder from "Who to chase" | Only if research asks for it (gate G-A1 is still `pending`) | A share/WhatsApp link on a chase row ("balance ₹X, last paid N days ago") — client-side only, no messaging dependency, no server secrets. |
+| B-17 | Printable statement in the ledger style | S-39 statement is functional but predates the Ledger Page look (L-04 primitives) | **Done in v3.5.0.** Restyle the print CSS with `TotalsRule`/`LeaderRow`/the two-font system; keep the existing print-only colours. |
+| B-18 | WhatsApp reminder from "Who to chase" | Gate G-A1 was approved by owner decision in v3.2 | **Done in v3.5.0.** A share/WhatsApp link on a chase row ("balance ₹X, last paid N days ago") — client-side only, no messaging dependency, no server secrets. |
 | B-19 | Email delivery of invitations | v3.1 PRD 2.2 — invitations are copy-link / dashboard-only today | Real email needs an edge function + a sending provider + rate limiting; until then the Owner copies the invitation link. |
 | B-20 | Multi-currency | v3.1 PRD 2.2 | One currency per business, `₹` throughout; a currency column + per-business formatter + symbol in the token table. |
 | B-21 | Offline / PWA | v3.1 PRD 2.2 | Service worker + optimistic queue; the RLS-write model makes offline-first hard (conflicts on balances). |
@@ -39,16 +39,14 @@ post-v3.1 pass. B-01, B-04, B-06 and B-09 are done and kept as history.
 | B-31 | One payment-history error notice above the chase list | Final v3.2.1 review: every row repeats "Payment history unavailable" beside a single Retry button. | **Done in v3.3.0:** the notice appears once, beside Retry. |
 | B-32 | Scope P-09 SQL fixture deletion | Final v3.2.1 review: P-09 uses `delete from public.transactions;` to build its fixtures. | **Done in v3.3.0:** the SQL tests delete only their own fixture rows. |
 | B-33 | Close browser audit measurement gaps | V-18: three legacy history/deletion-log requests receive empty fixtures; dialog focus restoration is checked synthetically only. | **Open.** Since v3.3.0 the audit answers every request and fails on an unmatched one. Still unchecked: focus returning after a dialog on real devices, and real server replies. Both need B-15 and the staging Supabase project in [Operations](#operations). |
-| B-34 | Formula guard for hyphenated phone numbers | v3.3.0 | **Open.** A number such as `+880-1711-000000` is exported without the guard, so a spreadsheet may read it as subtraction. |
+| B-34 | Formula guard for hyphenated phone numbers | v3.3.0 | **Done in v3.5.0:** a number such as `+880-1711-000000`, exported without the guard until then, is now guarded. |
 
 ## Next minor release candidates
 
-Candidates for the owner to confirm, not commitments. None of these went into v3.3.0:
+Candidates for the owner to confirm, not commitments. None of these has been released:
 
 1. Staging Supabase project and Playwright smoke suite (B-15); never run end-to-end tests against production.
-2. WhatsApp reminder from "Who to chase" (B-18), after deciding phone normalisation, for example a per-business default country code.
-3. Printable ledger-style statement (B-17).
-4. Per-business chase threshold (B-28), only after real usage data or the S-71 analysis result.
+2. Per-business chase threshold (B-28), only after real usage data or the S-71 analysis result.
 
 ## Mobile/dashboard review follow-ups
 
@@ -57,5 +55,5 @@ All nine findings are fixed in v3.2.1: customer clearing `0107b1d`, amount valid
 ## Operations
 
 - [ ] Create a staging Supabase project, prerequisite for B-15; never run end-to-end tests against production.
-- [ ] Confirm production has automated backups or point-in-time recovery.
-- [ ] Add runtime error reporting.
+- [x] Backups: covered by a manual script kept outside the repo.
+- [x] Add runtime error reporting (active once `VITE_SENTRY_DSN` is set).
