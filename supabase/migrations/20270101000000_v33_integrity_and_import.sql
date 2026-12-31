@@ -31,6 +31,7 @@ create policy "import_runs_insert" on public.import_runs
   for insert to authenticated
   with check (public.has_role(business_id, 'editor'));
 
+grant select, insert on public.import_runs to authenticated;
 revoke all on public.import_runs from anon;
 revoke update, delete, truncate on public.import_runs from authenticated;
 

@@ -4208,6 +4208,14 @@ insert into public.transactions (id, business_id, customer_id, type, amount, not
   ('dddddddd-0000-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 10, 'a', 'active', '2026-01-01', '11111111-1111-1111-1111-111111111111'),
   ('dddddddd-0000-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'cccccccc-0000-0000-0000-000000000001', 'charge', 1.5555, repeat('x', 600), 'active', now() + interval '30 days', '11111111-1111-1111-1111-111111111111');
 
+-- ---- 24.19 import_runs privileges, granted by the migration alone -------------
+select pg_temp.expect_text('24.19 authenticated only reads and adds, anon nothing',
+  (select string_agg(r || ':' || p || '=' || has_table_privilege(r, 'public.import_runs', p)::text, ',' order by r, n)
+     from unnest(array['anon', 'authenticated']) r,
+          unnest(array['select', 'insert', 'update', 'delete']) with ordinality u(p, n)),
+  'anon:select=false,anon:insert=false,anon:update=false,anon:delete=false,'
+  'authenticated:select=true,authenticated:insert=true,authenticated:update=false,authenticated:delete=false');
+
 -- ---- 24.1 a new entry cannot carry forged facts ------------------------------
 savepoint t;
 select pg_temp.as_user('22222222-2222-2222-2222-222222222222', 'editor@example.com');

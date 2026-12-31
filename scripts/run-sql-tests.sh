@@ -44,6 +44,12 @@ echo "==> installing the Supabase stub"
 
 echo "==> applying migrations in filename order"
 for f in $(ls supabase/migrations/*.sql | sort); do
+  # From v3.3 on a migration must grant what it needs itself: drop the stub's default privileges.
+  if [[ "$f" == *_v33_* ]]; then
+    for kind in tables sequences functions; do
+      "${PSQL[@]}" -c "alter default privileges for role postgres in schema public revoke all on $kind from anon, authenticated"
+    done
+  fi
   echo "    $f"
   "${PSQL[@]}" -f "$f" >/dev/null
 done
