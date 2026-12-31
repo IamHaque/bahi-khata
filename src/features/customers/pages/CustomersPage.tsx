@@ -632,10 +632,9 @@ export function CustomersPage() {
       <BulkConfirmDialog
         open={bulkDeleteDialogOpen}
         onOpenChange={setBulkDeleteDialogOpen}
-        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"} permanently?`}
+        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"}?`}
         description="This will delete the selected customers and all their transaction history."
         items={selectedRows.map((r) => r.name)}
-        recoveryNotice="They go to Recently deleted. You can restore them from there within 30 days."
         confirmLabel={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "customer" : "customers"}`}
         tone="destructive"
         requireTypedConfirmation={true}

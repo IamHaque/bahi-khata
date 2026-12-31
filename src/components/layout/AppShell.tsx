@@ -37,6 +37,13 @@ export function AppShell() {
     return "";
   }, [location.pathname]);
 
+  useEffect(() => {
+    document.title = title ? `${title} · BahiKhata` : "BahiKhata";
+    return () => {
+      document.title = "BahiKhata";
+    };
+  }, [title]);
+
   // L-05: one primary Add transaction per screen. The Dashboard and the
   // transactions list already carry it in their PageHeader, so the top
   // bar stays out of their way there.

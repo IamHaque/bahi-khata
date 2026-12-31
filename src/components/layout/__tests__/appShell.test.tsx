@@ -138,6 +138,13 @@ describe("app shell", () => {
     }
   });
 
+  it("names the browser tab after the page and resets it on leaving", () => {
+    const shell = renderShell({ route: "/b/biz1/customers" });
+    expect(document.title).toBe("Customers · BahiKhata");
+    shell.unmount();
+    expect(document.title).toBe("BahiKhata");
+  });
+
   it("never titles the Import page Customers (L-05)", () => {
     renderShell({ route: "/b/biz1/customers/import" });
     const banner = within(screen.getByRole("banner"));

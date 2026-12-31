@@ -743,6 +743,30 @@ describe("S-35 transactions page v2", () => {
     }
   });
 
+  it("asks before a bulk delete without promising permanence or a time limit", async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Asha Verma - Charged ₹5,000.00" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Delete 1 transaction?" }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "They go to Recently deleted. You can restore them from there.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/permanently|30 days/);
+    expect(
+      within(dialog).getByText(
+        "This removes the selected entries from your ledger.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("viewers read everything but find no write action", async () => {
     businessApi.getMemberships.mockImplementation(async () =>
       membershipsFor("viewer"),

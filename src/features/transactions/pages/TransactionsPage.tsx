@@ -548,14 +548,13 @@ export function TransactionsPage() {
       <BulkConfirmDialog
         open={bulkDeleteDialogOpen}
         onOpenChange={setBulkDeleteDialogOpen}
-        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "transaction" : "transactions"} permanently?`}
-        description="This will permanently delete the selected entries."
+        title={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "transaction" : "transactions"}?`}
+        description="This removes the selected entries from your ledger."
         items={selectedRows.map(
           (r) =>
             `${r.customer.name}: ${r.type === "charge" ? "Charged" : "Paid"} ${formatMoney(r.amount)}`,
         )}
         totalSummary={`Total: Charged ${formatMoney(chargedSum)}, Paid ${formatMoney(paidSum)}`}
-        recoveryNotice="They go to Recently deleted. You can restore them from there within 30 days."
         confirmLabel={`Delete ${selectedIds.length} ${selectedIds.length === 1 ? "transaction" : "transactions"}`}
         tone="destructive"
         requireTypedConfirmation={true}

@@ -56,6 +56,7 @@ export const routePatterns = {
   legacyCustomerDetail: "/customers/:customerId",
   legacyTransactions: "/transactions",
   legacyTransactionDetail: "/transactions/:transactionId",
+  notFound: "*",
 } as const;
 
 export function transactionsPath(

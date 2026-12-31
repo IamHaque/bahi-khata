@@ -14,15 +14,19 @@ import { paths, routePatterns } from "@/lib/paths";
 import { BusinessGuard } from "@/features/business/components/BusinessGuard";
 import { LegacyBusinessRedirect } from "@/features/business/components/LegacyBusinessRedirect";
 
-// S-48 - route-level code splitting. Every page loads on demand; the stable
-// route chunk names (login, dashboard, ...) come from manualChunks in
-// vite.config.ts, which maps each page module to its route name.
-// (The PRD card says "12 pages"; grep shows 14 here - and RecentlyDeletedPage
-// joins as a named chunk when S-56 lands it.)
-const UiGallery = lazy(() =>
-  import( "@/features/dev/UiGallery").then(
-    (m) => ({ default: m.UiGallery }),
-  ),
+// S-48 - route-level code splitting: every page loads on demand.
+// The dev gallery does not exist in a production build.
+const UiGallery = import.meta.env.DEV
+  ? lazy(() =>
+      import( "@/features/dev/UiGallery").then(
+        (m) => ({ default: m.UiGallery }),
+      ),
+    )
+  : null;
+const NotFoundPage = lazy(() =>
+  import( "@/components/app/NotFoundPage").then((m) => ({
+    default: m.NotFoundPage,
+  })),
 );
 const LandingResolver = lazy(() =>
   import( "@/features/business/pages/LandingResolver").then(
@@ -113,7 +117,7 @@ export default function App() {
                     element={<LoginPage />}
                   />
                   {/* Dev-only component gallery; not registered in production builds */}
-                  {import.meta.env.DEV && (
+                  {UiGallery && (
                     <Route
                       path={routePatterns.uiGallery}
                       element={<UiGallery />}
@@ -235,6 +239,10 @@ export default function App() {
                       </Route>
                     </Route>
                   </Route>
+                  <Route
+                    path={routePatterns.notFound}
+                    element={<NotFoundPage />}
+                  />
                 </Routes>
                 </Suspense>
               </ErrorBoundary>

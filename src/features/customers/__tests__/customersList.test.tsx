@@ -469,6 +469,25 @@ describe("S-28 customers list", () => {
     );
   });
 
+  it("asks before a bulk delete without promising permanence or a time limit", async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("checkbox", { name: "Select Asha" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Delete (1)" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("heading", { name: "Delete 1 customer?" }),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "They go to Recently deleted. You can restore them from there.",
+      ),
+    ).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/permanently|30 days/);
+  });
+
   it("gives a Viewer no write actions and hides the create actions", async () => {
     businessApi.getMemberships.mockImplementation(async () =>
       membershipsFor("viewer"),
