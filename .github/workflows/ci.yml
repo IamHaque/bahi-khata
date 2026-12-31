@@ -2,7 +2,11 @@ name: CI
 
 on:
   push:
+    branches: [master]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -32,6 +36,8 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+      - name: Built bundle key scan
+        run: npx vitest run src/lib/__tests__/clientHygiene.test.tsx -t "built client bundle"
       - name: Bundle size guard
         run: npm run audit:bundle
 
