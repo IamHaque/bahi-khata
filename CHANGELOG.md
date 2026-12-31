@@ -5,7 +5,7 @@ Newest first.
 ## 3.4.0
 
 - An unknown address shows a "Page not found" page.
-- The site has an icon, and each page has its own tab title.
+- The site has an icon, and pages inside the app have their own tab title.
 - Toasts follow the light or dark theme.
 - The bulk delete prompts no longer say "permanently" or "within 30 days":
   deleted items go to Recently deleted and can be restored from there.
@@ -36,6 +36,8 @@ finds only entries with a real star.
 
 Known limits:
 
+- A tab still running the old version can import the same rows twice. This
+  lasts until everyone has reloaded.
 - Signing out offline signs you out on that device only; the session stays
   valid on the server until used or revoked.
 - A phone number like `+880-1711-000000` is exported without protection, and a

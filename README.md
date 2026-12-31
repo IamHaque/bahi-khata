@@ -73,7 +73,7 @@ Never put a service-role key anywhere in this repo; a test
 | `npm run preview` | Serve the production build locally |
 | `npm run verify` | lint + type check + full test suite + build, the gate every commit must pass |
 | `npm run lint` | ESLint over the whole repo |
-| `npm run typecheck` | `tsc -b` over the app and the Vite/Vitest configs |
+| `npm run typecheck` | `tsc -b tsconfig.json tsconfig.node.json` over the app and the Vite/Vitest configs |
 | `npm test` | Full Vitest suite (jsdom) |
 | `npm run audit:contrast` | WCAG AA contrast audit of the semantic token pairs, both themes |
 | `npm run audit:tokens` | Checks that `src/index.css` matches the values the contrast audit checks |

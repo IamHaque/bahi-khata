@@ -12,7 +12,7 @@ proved. This is not a claim about a penetration test.
 | --- | --- | --- | --- |
 | 1 | A non-member reads or writes another business's rows | Row-level security on every table, membership taken from the caller's token; outsiders read zero rows and writes are refused | Suite §03 |
 | 2 | A Viewer writes | Read-only policies for the viewer role | Suite §03, §07, §08 |
-| 3 | An Editor escalates: deleting a customer, changing roles, removing members, deleting the business | Owner-only functions and policies, refused with `42501` | Suite §03, §07 |
+| 3 | An Editor escalates: deleting a customer, changing roles, removing members, deleting the business | Owner-only functions and policies; the functions raise `42501`, direct deletes affect no rows | Suite §03, §07 |
 | 4 | Someone accepts an invitation addressed to someone else, or responds twice | `respond_to_invitation` matches the invitation's email against the caller's and allows one response | Suite §03 |
 | 5 | A business is left without an owner | The Owner cannot leave or be removed; ownership changes only through `transfer_ownership` | Suite §05, §22, §24 |
 | 6 | Functions abused across businesses | Membership is checked in or under each function; signed-out callers cannot execute any | Suite §01, §03, §14 |

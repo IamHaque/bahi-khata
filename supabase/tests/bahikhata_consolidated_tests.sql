@@ -1,13 +1,6 @@
 -- ============================================================================
 -- BahiKhata — CONSOLIDATED TEST SUITE (RLS, integrity and RPC behaviour)
 -- ============================================================================
--- Replaces the ten per-migration files in supabase/tests/:
---   0002_rls_membership, 0002b_my_invitations, 0002c_membership_management,
---   0003b_business_exists, 0004_archive_delete_customers, 0005_void_restore,
---   0006_customer_ledger, 0006b_transaction_rollup, 0007_daily_activity,
---   0008_import_history
--- and adds NEW sections (01, 02, 13, 14 for v2 behaviour that had no test; 15-18 for v3).
---
 -- PREREQUISITE: ALL THREE migrations applied, in order, to a SCRATCH database (never production):
 --   20261017000000_bahikhata_consolidated_schema.sql, then
 --   20261101000000_v3_deletion_log_and_integrity.sql, then
@@ -18,8 +11,7 @@
 --   * PART A defines the shared helpers once (they live in pg_temp).
 --   * Each SECTION runs inside its own SAVEPOINT and ends with ROLLBACK TO
 --     SAVEPOINT, so every section starts from an empty database and may reuse
---     the same fixture UUIDs without colliding with any other section. The
---     assertions inside each migrated section are the original ones, unchanged.
+--     the same fixture UUIDs without colliding with any other section.
 --   * Any failure raises "TEST FAILED: <what> — expected X, got Y" and stops.
 --   * Success prints one NOTICE per section and a final result row.
 --
@@ -35,16 +27,16 @@
 -- SECTIONS
 --   01  Schema contract                       NEW
 --   02  Foundation triggers/constraints       NEW  (0001, create_business)
---   03  Membership RLS                        was 0002_rls_membership
---   04  my_invitations()                      was 0002b_my_invitations
---   05  Membership management                 was 0002c_membership_management
---   06  business_exists()                     was 0003b_business_exists
---   07  Archive / restore / permanent delete  was 0004_archive_delete_customers
---   08  Void / restore_transaction()          was 0005_void_restore
---   09  customer_ledger()                     was 0006_customer_ledger
---   10  transaction_rollup()                  was 0006b_transaction_rollup (+ NEW)
---   11  daily_activity()                      was 0007_daily_activity
---   12  import_history()                      was 0008_import_history
+--   03  Membership RLS
+--   04  my_invitations()
+--   05  Membership management
+--   06  business_exists()
+--   07  Archive / restore / permanent delete
+--   08  Void / restore_transaction()
+--   09  customer_ledger()
+--   10  transaction_rollup()
+--   11  daily_activity()
+--   12  import_history()
 --   13  customer_balances + embed function    NEW  (0009, 0010)
 --   14  Hardening                             NEW  (F5)
 --   15  delete_transaction + deletion log     NEW  (v3)
@@ -64,11 +56,10 @@ begin;
 -- ============================================================================
 -- PART A — SHARED HELPERS (defined once; transaction-local in pg_temp)
 -- ============================================================================
--- The ten original files each re-declared their own copy of these. They are
--- unified here. Two deliberate tightenings vs. the originals:
+-- Two deliberate choices:
 --   * expect_eq / expect_num / ... use IS DISTINCT FROM, so a NULL actual value
---     now FAILS instead of silently passing (the old expect_eq used <>, which
---     is NULL — i.e. "no error" — when either side is NULL).
+--     now FAILS instead of silently passing (<> would be
+--     NULL — i.e. "no error" — when either side is NULL).
 --   * expect_sqlstate() asserts the exact SQLSTATE, so a negative test can no
 --     longer pass because of an unrelated typo or error.
 
@@ -522,7 +513,7 @@ release savepoint s02;
 
 -- ============================================================================
 -- SECTION 03 — Membership RLS (read/write by role, invitations, dashboard)
---   Source: tests/0002_rls_membership.sql (S-06) — migration 0002
+--   Source: S-06, migration 0002
 --
 --   Members read / outsiders do not; Viewer is read-only (inserts raise 42501, row-scoped
 --   UPDATE/DELETE match zero rows); Editor writes but cannot destroy; Owner controls the
@@ -961,7 +952,7 @@ release savepoint s03;
 
 -- ============================================================================
 -- SECTION 04 — my_invitations()
---   Source: tests/0002b_my_invitations.sql (S-24) — migration 0002b
+--   Source: S-24, migration 0002b
 --
 --   The invitee sees exactly their own pending invitation joined with business and
 --   inviter names (case-insensitive JWT email); an outsider sees nothing; answered
@@ -1156,7 +1147,7 @@ release savepoint s04;
 
 -- ============================================================================
 -- SECTION 05 — Membership management (change role / remove / leave)
---   Source: tests/0002c_membership_management.sql (S-25) — RPCs from migration 0002
+--   Source: S-25, RPCs from migration 0002
 --
 --   Owner changes roles; promotion to owner and touching/removing the owner row are
 --   refused; a removed member loses all access while their customers and transactions
@@ -1408,7 +1399,7 @@ release savepoint s05;
 
 -- ============================================================================
 -- SECTION 06 — business_exists() — the lost-access probe
---   Source: tests/0003b_business_exists.sql (S-27) — migration 0003b
+--   Source: S-27, migration 0003b
 --
 --   Owner, member and outsider all learn whether a business row exists; a missing id is
 --   false, not an error; removal keeps the row (true) and deletion removes it (false);
@@ -1501,7 +1492,7 @@ release savepoint s06;
 
 -- ============================================================================
 -- SECTION 07 — Archive, restore and permanent delete of customers
---   Source: tests/0004_archive_delete_customers.sql (S-30) — migration 0004
+--   Source: S-30, migration 0004
 --
 --   Viewer archive = 0 rows changed, Editor archive works; archiving keeps every
 --   transaction and the balance (view exposes archived_at); dashboard_summary drops the
@@ -1768,7 +1759,7 @@ release savepoint s07;
 
 -- ============================================================================
 -- SECTION 08 — Void with reason / restore_transaction()
---   Source: tests/0005_void_restore.sql (S-34) — migration 0005 (+ void_reason column)
+--   Source: S-34, migration 0005 (+ void_reason column)
 --
 --   Viewer void = 0 rows, Editor void stamps voided_by/void_reason and never touches
 --   updated_by; a voided row leaves the balance and dashboard; restore returns
@@ -2004,7 +1995,7 @@ release savepoint s08;
 
 -- ============================================================================
 -- SECTION 09 — customer_ledger() — running balance
---   Source: tests/0006_customer_ledger.sql (S-31) — migration 0006
+--   Source: S-31, migration 0006
 --
 --   Newest first; balance_after is the cumulative charge-minus-payment total in date
 --   order (NUMERIC, computed by the database); voided rows are returned but contribute
@@ -2107,7 +2098,7 @@ release savepoint s09;
 
 -- ============================================================================
 -- SECTION 10 — transaction_rollup() — summarized view and totals
---   Source: tests/0006b_transaction_rollup.sql (S-35) — migration 0006b  (+ NEW LIKE-escape block)
+--   Source: S-35, migration 0006b  (+ NEW LIKE-escape block)
 --
 --   Ungrouped = ONE row equal to the manual sum; day/week (Monday-start)/month buckets are
 --   exact, newest first; include_voided pulls voided rows back; archived customers NEVER
@@ -2434,7 +2425,7 @@ release savepoint s10;
 
 -- ============================================================================
 -- SECTION 11 — daily_activity() — dashboard trend chart
---   Source: tests/0007_daily_activity.sql (S-37) — migration 0007
+--   Source: S-37, migration 0007
 --
 --   Exactly p_days zero-filled rows, oldest first; per-day sums are manual sums (voided
 --   out, edited in, archived customer out); p_days = 7/30/90; p_timezone cuts days in the
@@ -2626,7 +2617,7 @@ release savepoint s11;
 
 -- ============================================================================
 -- SECTION 12 — import_history() — atomic CSV import
---   Source: tests/0008_import_history.sql (S-38) — migration 0008
+--   Source: S-38, migration 0008
 --
 --   Happy path creates new customers + transactions tagged source=import with their
 --   historical dates and created_by = caller; matching is name+phone and stays inside THIS

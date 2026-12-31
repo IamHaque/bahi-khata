@@ -202,7 +202,7 @@ Two guard rails keep the two layers honest:
 3. **BulkConfirmDialog:**
    - Dialog listing up to 5 affected items plus "and n more".
    - Shows summary totals (e.g. sum of charged and paid amounts for transactions).
-   - Explains recoverability (archived/voided can be undone; permanently deleted can be restored within 30 days).
+   - Explains recoverability (archived/voided can be undone; deleted items go to Recently deleted and can be restored from there).
    - Destructive permanent deletes require typing uppercase `DELETE {n}` before confirming.
    - Provides a 10-second Undo toast on completion.
 4. **Batch limits:** Backend caps operations to 100 items per call with atomic all-or-nothing rollback on any row error.
