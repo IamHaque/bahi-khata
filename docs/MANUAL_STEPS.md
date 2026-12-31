@@ -1490,6 +1490,9 @@ One new migration: `20270101000000_v33_integrity_and_import.sql`. The seven
 applied ones stay as they are. What changes for users is in
 [RELEASE-NOTES-v3.3.0.md](RELEASE-NOTES-v3.3.0.md).
 
+**Do not merge to `master` until steps 1-5 are done: merging deploys the client
+to Vercel production.**
+
 1. Take a backup of production. Restore it into a separate local database.
 2. Run `supabase/tests/v33_precheck.sql` **on that copy**. Counts above 0 do
    not block the release, because old rows are left alone, except "businesses
@@ -1500,9 +1503,10 @@ applied ones stay as they are. What changes for users is in
    transaction: an error leaves nothing behind.
 5. With the old client still live, read only: open the dashboard, a ledger, an
    entry's history and Transactions. Don't create test data in a real business.
-6. Deploy the new client, then on the live site, reading only, search
-   Transactions for `*`: only entries with a real star appear, with no error.
-   The new client needs the migration, so never deploy it first.
+6. Deploy the new client by merging to `master`, then on the live site,
+   reading only, search Transactions for `*`: only entries with a real star
+   appear, with no error. The new client needs the migration, so never deploy
+   it first.
 
 ### Rollback
 

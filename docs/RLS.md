@@ -1,7 +1,8 @@
 # Row-Level Security and database permissions
 
-This is the current picture for the **multi-business schema** (the v3.1
-migration chain: consolidated baseline, then the two v3 migrations). It
+This is the current picture for the **multi-business schema** (the v3.3 chain
+of eight migrations: consolidated baseline, two v3/v3.1, four v3.2 and one
+v3.3). It
 supersedes the v1 single-business notes that used to live in
 `supabase/RLS.md`; those policies were dropped by S-20's contract phase.
 

@@ -4,7 +4,8 @@
 
 The database now enforces the ledger's rules itself, a large import finishes in
 time, and the import can update a changed entry. **There is one new database
-migration.** Apply it before deploying this client: see "v3.3.0 rollout" in
+migration.** Apply it before deploying this client, and do not merge to `master`
+before then, because merging deploys the client: see "v3.3.0 rollout" in
 [MANUAL_STEPS.md](MANUAL_STEPS.md). No new npm dependencies were added.
 
 ## Changes for users
@@ -77,6 +78,8 @@ number normalisation.
 - The database tests and the two-session race tests passed on a local test
   database. They cover: a transfer while the new owner leaves, is removed or
   changes role; deleting a customer during an edit; and two imports at once.
+- None of these races is claimed as reproduced against the old database: they
+  were found by reading the code. The race tests pass on the new one.
 - The pre-check has not yet been run on a copy of production.
 - Not checked: a real phone, a 10,000-row import in the browser, and the live
   site.

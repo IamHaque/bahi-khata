@@ -18,7 +18,7 @@ row-level security. Internal operational tool — no marketing site.
 | Data | TanStack Query 5 over `@supabase/supabase-js` 2 (API calls only from `src/**/api.ts`) |
 | Forms | react-hook-form 7 + zod 4 (`@hookform/resolvers`) |
 | Styling | Tailwind CSS 4 (semantic OKLCH tokens in `src/index.css`), shadcn-style components on `@base-ui/react`, lucide icons, sonner toasts, recharts, next-themes (light/dark/system); two fonts — Public Sans (text and money) and Bricolage Grotesque (headings and figures) |
-| Database | Supabase (Postgres) — seven migrations in `supabase/migrations/` (v3.2 chain), SQL tests in `supabase/tests/` (24 sections) |
+| Database | Supabase (Postgres) — eight migrations in `supabase/migrations/` (v3.3 chain), SQL tests in `supabase/tests/` (25 sections) |
 | Quality | ESLint 9 (flat config), `tsc -b`, Vitest 5 + Testing Library + jsdom, axe-core, CI via GitHub Actions |
 
 ## Environment variables
@@ -42,7 +42,7 @@ See `docs/SECURITY.md`.
 
 1. Create a Supabase project (a scratch one first — never run experiments
    against production).
-2. For a new project, apply **all seven migrations once, in filename order**:
+2. For a new project, apply **all eight migrations once, in filename order**:
    1. `20261017000000_bahikhata_consolidated_schema.sql` — multi-business schema and membership RLS.
    2. `20261101000000_v3_deletion_log_and_integrity.sql` — deletion log, delete/restore, actor stamping and timezone-aware dashboard.
    3. `20261108000000_v31_last_payment_at.sql` — last payment on customer balances.
@@ -50,11 +50,14 @@ See `docs/SECURITY.md`.
    5. `20261201000100_v32_deletion_log_purge.sql` — deletion-log export and cleanup.
    6. `20261201000200_v32_ownership_transfer.sql` — ownership transfer.
    7. `20261201000300_v32_bulk_actions.sql` — atomic bulk actions.
+   8. `20270101000000_v33_integrity_and_import.sql` — database-kept ledger rules and the new import.
    Upgrading from v3.1 requires only the four v3.2 files. Those four files are
    re-runnable but frozen; do not edit applied migrations or replay the archived
    pre-v3 chain. See the **v3 database rollout** and **v3.2 database rollout**
    sections of [MANUAL_STEPS.md](docs/MANUAL_STEPS.md) for backup, ordered rollout,
    verification and rollback. v3.2.1 and v3.2.2 have no database changes.
+   v3.3.0 needs the eighth migration applied before its client: see the
+   **v3.3.0 rollout** section.
 3. Run the SQL tests: `DATABASE_URL=postgresql://…/scratch npm run test:sql`
    The database must be an empty scratch Postgres; the script applies the
    migrations itself and refuses real projects (see `supabase/tests/README.md`).
@@ -88,7 +91,7 @@ See `docs/SECURITY.md`.
 | `npm run audit:contrast` | WCAG AA contrast audit of every semantic token pair, both themes (S-40) |
 | `npm run audit:tokens` | Design-token sync check (`design/` ↔ `src/index.css`) |
 | `npm run audit:bundle` | Bundle-size budget guard over the built chunks |
-| `npm run test:sql` | Runs every migration + the 24-section SQL suite against an empty scratch Postgres (`DATABASE_URL` required; real Supabase projects are refused) |
+| `npm run test:sql` | Runs every migration + the 25-section SQL suite against an empty scratch Postgres (`DATABASE_URL` required; real Supabase projects are refused) |
 | `node scripts/responsive-audit.cjs` | Headless-Chrome audit: routes and states at 360/390/768/1024/1440 px, both themes, needs the dev server running (S-41) |
 
 ## Running the tests
@@ -107,12 +110,13 @@ backfills, SQL tests).
 ## Project structure
 
 ```
-supabase/            the seven migrations, SQL test suite, RLS notes
+supabase/            the eight migrations, SQL test suite, RLS notes
 scripts/             contrast / token / bundle audit tooling + SQL runner
 docs/                PRD (working copy), PROGRESS, MANUAL_STEPS, SECURITY,
                      UI-CONTRACT, RLS, RELEASE-NOTES-v3, BACKLOG,
                      PRD-v3.2.md, PRD-v3.2.1.md, RELEASE-NOTES-v3.2.md,
-                     RELEASE-NOTES-v3.2.1.md, MOBILE-DASHBOARD-*,
+                     RELEASE-NOTES-v3.2.1.md, RELEASE-NOTES-v3.3.0.md,
+                     MOBILE-DASHBOARD-*,
                      RESEARCH-DECISIONS, ARCHITECTURE-BASELINE
 src/
   components/        shared UI (ui/ primitives, app/ DataTable+dialogs, layout/ shell)
@@ -148,6 +152,7 @@ business is the `/b/:businessId` in the URL.
 - `docs/UI-CONTRACT.md` — the visual/interaction rules every screen follows
 - `docs/SECURITY.md` — threats, controls, how to re-run the proofs
 - `docs/RLS.md` — the row-level-security picture per table and role
+- `docs/RELEASE-NOTES-v3.3.0.md` — database rules, import updates, known limits and rollback
 - `docs/RELEASE-NOTES-v3.2.2.md` — bug fixes, known limits and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.1.md` — patch fixes, verification and client-only rollback
 - `docs/RELEASE-NOTES-v3.2.md` — what changed for users in v3.2 + rollout and rollback guide
