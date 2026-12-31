@@ -39,9 +39,11 @@ export function ImportReviewStep({
   useEffect(() => noteRef.current?.focus(), []);
   const { match, range, customersByKey } = review;
   const { rows, undecided } = selection;
+  const updating = selection.updates.length;
   const allInvalid =
     match.recorded.length + match.changed.length + match.fresh.length === 0;
-  const nothingNew = !allInvalid && rows.length === 0 && undecided === 0;
+  const nothingNew =
+    !allInvalid && rows.length === 0 && updating === 0 && undecided === 0;
   const canImport = !allInvalid && !nothingNew;
   const names = new Map([...customersByKey.values()].map((c) => [c.id, c.name]));
 
@@ -127,7 +129,7 @@ export function ImportReviewStep({
         </p>
         {undecided > 0 && (
           <p id={reasonId} className="text-muted-foreground">
-            Choose Add as new or Skip for {undecided} changed{" "}
+            Choose Update, Add as new or Skip for {undecided} changed{" "}
             {undecided === 1 ? "row" : "rows"} first.
           </p>
         )}
@@ -140,7 +142,11 @@ export function ImportReviewStep({
             disabled={undecided > 0}
             aria-describedby={undecided > 0 ? reasonId : undefined}
           >
-            Import {rows.length} {rows.length === 1 ? "transaction" : "transactions"}
+            {updating === 0
+              ? `Import ${rows.length} ${rows.length === 1 ? "transaction" : "transactions"}`
+              : rows.length > 0
+                ? `Import ${rows.length} and update ${updating}`
+                : `Update ${updating} ${updating === 1 ? "entry" : "entries"}`}
           </Button>
         )}
         <Button variant="outline" onClick={onReset}>

@@ -94,6 +94,7 @@ const importExportApi = vi.hoisted(() => ({
   getImportCustomers: vi.fn(),
   importHistory: vi.fn(),
   getRecordedEntries: vi.fn(),
+  getLastImport: vi.fn(),
 }));
 // LoginPage and CreateBusinessPage read the business context directly;
 // renderApp mounts no BusinessProvider (same stub as the landingResolver
@@ -454,9 +455,11 @@ beforeEach(() => {
     { id: "c1", name: "Asha Verma", phone: "01711 111111", archived_at: null },
   ]);
   importExportApi.getRecordedEntries.mockResolvedValue([]);
+  importExportApi.getLastImport.mockResolvedValue(null);
   importExportApi.importHistory.mockResolvedValue({
     customers_created: 1,
     transactions_created: 2,
+    transactions_updated: 0,
   });
 });
 

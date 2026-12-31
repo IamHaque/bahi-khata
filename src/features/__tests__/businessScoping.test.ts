@@ -22,6 +22,7 @@ import {
 } from "@/features/dashboard/api";
 import {
   getImportCustomers,
+  getLastImport,
   importHistory,
 } from "@/features/import-export/api";
 
@@ -757,8 +758,20 @@ describe("business scoping (required — S-20)", () => {
     expect(state.rpcCalls).toEqual([]);
   });
 
-  it("commits the import through the scoped import_history RPC (S-38)", async () => {
-    state.rpcValue = { customers_created: 1, transactions_created: 2 };
+  it("reads the newest import of this business only", async () => {
+    state.resolveValue = { id: 5 };
+
+    expect(await getLastImport("b1")).toBe(5);
+
+    const calls = state.chains[0]!;
+    expect(calls).toContainEqual({ method: "eq", args: ["business_id", "b1"] });
+    expect(calls).toContainEqual({ method: "order", args: ["id", { ascending: false }] });
+    expect(calls).toContainEqual({ method: "limit", args: [1] });
+  });
+
+  it("commits the import through the scoped import_entries RPC (S-38)", async () => {
+    state.rpcValue = { customers_created: 1, transactions_created: 2, transactions_updated: 1 };
+    const values = { type: "charge" as const, amount: 500, occurred_at: "2024-01-15T00:00:00.000Z", note: null };
 
     const plan = {
       customers: [{ name: "Newcomer", phone: "018" }],
@@ -772,22 +785,26 @@ describe("business scoping (required — S-20)", () => {
           note: "",
         },
       ],
+      updates: [{ id: "t1", old: values, new: { ...values, amount: 600 } }],
+      lastImport: 4,
     };
 
     const result = await importHistory("b1", plan);
 
     expect(state.rpcCalls).toEqual([
       {
-        fn: "import_history",
+        fn: "import_entries",
         args: {
           p_business_id: "b1",
           p_customers: plan.customers,
           p_transactions: plan.transactions,
+          p_updates: plan.updates,
+          p_last_import: 4,
         },
       },
     ]);
     // BIGINT columns come back numeric — the Done step counts, not
     // strings.
-    expect(result).toEqual({ customers_created: 1, transactions_created: 2 });
+    expect(result).toEqual({ customers_created: 1, transactions_created: 2, transactions_updated: 1 });
   });
 });

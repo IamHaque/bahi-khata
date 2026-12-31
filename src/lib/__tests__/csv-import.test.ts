@@ -363,3 +363,53 @@ describe("values beyond the header columns", () => {
     expect(result.validRows).toHaveLength(1);
   });
 });
+
+describe("empty headings", () => {
+  const HEADING = "customer_name,type,amount,date,";
+
+  it("refuses a value under a heading that was dropped from the end", () => {
+    const result = parseAndValidateCsv(`${HEADING}\nAsha,charge,1,500,2024-01-05`);
+    expect(result.validRows).toHaveLength(0);
+    expect(result.invalidRows).toEqual([
+      {
+        rowNumber: 2,
+        field: "row",
+        message: "Too many values. Put quotes around text or amounts that contain a comma",
+      },
+    ]);
+  });
+
+  it("imports a file whose heading and rows all end in a comma", () => {
+    const result = parseAndValidateCsv(`${HEADING}\nAsha,charge,10,2024-01-05,`);
+    expect(result.invalidRows).toEqual([]);
+    expect(result.validRows).toHaveLength(1);
+  });
+
+  it("refuses a value under an empty heading in the middle", () => {
+    const result = parseAndValidateCsv(
+      "customer_name,type,,amount,date\nAsha,charge,x,10,2024-01-05",
+    );
+    expect(result.validRows).toHaveLength(0);
+    expect(result.invalidRows[0]?.message).toMatch(/^Too many values/);
+  });
+});
+
+describe("text length limits", () => {
+  const parse = (name: string, note: string) =>
+    parseAndValidateCsv(
+      `customer_name,type,amount,date,note\n${name},charge,10,2024-01-05,${note}`,
+    );
+
+  it("takes a name of 100 characters and a note of 500", () => {
+    expect(parse("a".repeat(100), "b".repeat(500)).invalidRows).toEqual([]);
+  });
+
+  it.each([
+    ["customer_name", "a".repeat(101), "", "Customer name is longer than 100 characters"],
+    ["note", "Asha", "b".repeat(501), "Note is longer than 500 characters"],
+  ])("reports a long %s as a row problem", (field, name, note, message) => {
+    const result = parse(name, note);
+    expect(result.validRows).toHaveLength(0);
+    expect(result.invalidRows).toEqual([{ rowNumber: 2, field, message }]);
+  });
+});

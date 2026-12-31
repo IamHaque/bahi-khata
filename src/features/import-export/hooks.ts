@@ -1,6 +1,11 @@
 import { useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { customerKeys, importKeys, transactionKeys } from "@/lib/queryKeys";
+import {
+  customerKeys,
+  dashboardKeys,
+  importKeys,
+  transactionKeys,
+} from "@/lib/queryKeys";
 import { usePermissions } from "@/features/business/hooks";
 import {
   getImportCustomers,
@@ -24,6 +29,7 @@ export function useRefreshImportedLists(businessId: string) {
   return useCallback(() => {
     queryClient.invalidateQueries({ queryKey: customerKeys.all(businessId) });
     queryClient.invalidateQueries({ queryKey: transactionKeys.all(businessId) });
+    queryClient.invalidateQueries({ queryKey: dashboardKeys.all(businessId) });
   }, [queryClient, businessId]);
 }
 
@@ -31,8 +37,6 @@ export function useImportHistory(businessId: string) {
   const refreshLists = useRefreshImportedLists(businessId);
   const { assertCan } = usePermissions();
   return useMutation({
-    // Offline must fail now (R8); paused, it would send itself on reconnect.
-    networkMode: "always",
     mutationFn: (plan: ImportPlan) => {
       // S-21: a known viewer fails here, before the network.
       assertCan("importTransactions");

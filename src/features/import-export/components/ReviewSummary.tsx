@@ -12,7 +12,8 @@ export function ReviewSummary({
 }) {
   const { rowsRead, range, match, invalidRows } = review;
   const adding = selection.rows.length;
-  const customers = selection.customers.length;
+  const customers = selection.customers.filter((c) => c.transactions > 0).length;
+  const updating = selection.updates.length;
   const counts = [
     ["To be added", adding],
     ["Already recorded", match.recorded.length],
@@ -26,6 +27,12 @@ export function ReviewSummary({
         {fileName}: {rowsRead} {rowsRead === 1 ? "row" : "rows"} read. {adding}{" "}
         will be added for {customers}{" "}
         {customers === 1 ? "customer" : "customers"}.
+        {updating > 0 && (
+          <span>
+            {" "}
+            {`${updating} recorded ${updating === 1 ? "entry" : "entries"} will be updated.`}
+          </span>
+        )}
       </p>
       {range && (
         <p>

@@ -229,10 +229,98 @@ describe("selectRows", () => {
 
     expect(selectRows(result, choose(), { c1: 100 })).toEqual({
       rows: [],
+      updates: [],
       newCustomers: [],
       customers: [],
       undecided: 0,
       skipped: 0,
     });
+  });
+});
+
+describe("update choice", () => {
+  // e1 differs from the row in the amount only, and was recorded at noon.
+  const raised = (type: "charge" | "payment" = "charge") =>
+    review(
+      [row(2, { type, amount: 150 })],
+      [customer("c1")],
+      [entry("e1", { type })],
+    );
+
+  it("changes only the field that differs and keeps the recorded time", () => {
+    const selection = selectRows(raised(), choose([2, "update"]), { c1: 100 });
+
+    expect(selection.rows).toEqual([]);
+    expect(selection.updates).toEqual([
+      {
+        id: "e1",
+        old: { type: "charge", amount: 100, occurred_at: day(5, 12), note: "Milk" },
+        new: { type: "charge", amount: 150, occurred_at: day(5, 12), note: "Milk" },
+      },
+    ]);
+    expect(selection).toMatchObject({ undecided: 0, skipped: 0, newCustomers: [] });
+  });
+
+  it("moves the balance by the difference", () => {
+    const balance = (type: "charge" | "payment") =>
+      selectRows(raised(type), choose([2, "update"]), { c1: 100 }).customers;
+
+    expect(balance("charge")).toEqual([
+      {
+        name: "Asha Verma",
+        phone: "01711 111111",
+        transactions: 0,
+        resultingBalance: 150,
+        existing: true,
+      },
+    ]);
+    expect(balance("payment")[0]?.resultingBalance).toBe(50);
+  });
+
+  it("takes the row's day or note when that is what changed", () => {
+    const moved = review([row(2, { date: day(6) })], [customer("c1")], [entry("e1")]);
+    expect(selectRows(moved, choose([2, "update"]), {}).updates[0]?.new).toEqual({
+      type: "charge",
+      amount: 100,
+      occurred_at: day(6),
+      note: "Milk",
+    });
+
+    const renamed = review(
+      [row(2, { note: "Curd" })],
+      [customer("c1")],
+      [entry("e1", { note: null })],
+    );
+    expect(selectRows(renamed, choose([2, "update"]), {}).updates[0]).toMatchObject({
+      old: { note: null },
+      new: { note: "Curd", occurred_at: day(5, 12) },
+    });
+  });
+
+  it("never updates an unclear row", () => {
+    // Both rows are close to e1.
+    const result = review(
+      [row(2, { amount: 120 }), row(3, { amount: 130 })],
+      [customer("c1")],
+      [entry("e1")],
+    );
+    const selection = selectRows(result, choose([2, "update"], [3, "update"]), {});
+
+    expect(selection).toMatchObject({ rows: [], updates: [], undecided: 2 });
+  });
+
+  it("a 10,000-row file imported again has nothing to add", () => {
+    const rows = Array.from({ length: 10_000 }, (_, i) =>
+      row(i + 2, { amount: i + 1, note: `n${i}` }),
+    );
+    const entries = rows.map((r, i) =>
+      entry(`e${i}`, { amount: r.amount, note: r.note }),
+    );
+    const result = review(rows, [customer("c1")], entries);
+    const selection = selectRows(result, choose(), {});
+
+    expect(selection.rows).toHaveLength(0);
+    expect(result.match.changed).toHaveLength(0);
+    expect(selection.undecided).toBe(0);
   });
 });

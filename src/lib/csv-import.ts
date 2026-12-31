@@ -1,5 +1,6 @@
 import type { TransactionType } from "@/types";
-import { amountField } from "@/features/transactions/schemas";
+import { MAX_NAME_LENGTH } from "@/features/customers/schemas";
+import { amountField, MAX_NOTE_LENGTH } from "@/features/transactions/schemas";
 
 export interface CsvRow {
   customer_name: string;
@@ -111,6 +112,9 @@ export function parseAndValidateCsv(csvContent: string): {
   const headerLine = lines[0]?.text ?? "";
   const headers = parseCsvLine(headerLine).map((h) => h.toLowerCase().trim());
 
+  // A trailing comma adds an empty heading, which would hide a shifted value.
+  while (headers[headers.length - 1] === "") headers.pop();
+
   const missingRequired = REQUIRED_HEADERS.filter(
     (h) => !headers.includes(h),
   );
@@ -134,7 +138,7 @@ export function parseAndValidateCsv(csvContent: string): {
   for (const { text, rowNumber: rowNum } of lines.slice(1)) {
     const values = parseCsvLine(text);
     // An unquoted comma shifts the text into an extra value, which would be lost.
-    if (values.slice(headers.length).some((value) => value !== "")) {
+    if (values.some((value, i) => value !== "" && !headers[i])) {
       invalidRows.push({
         rowNumber: rowNum,
         field: "row",
@@ -154,6 +158,15 @@ export function parseAndValidateCsv(csvContent: string): {
         rowNumber: rowNum,
         field: "customer_name",
         message: "Customer name is required",
+      });
+      continue;
+    }
+
+    if (customerName.length > MAX_NAME_LENGTH) {
+      invalidRows.push({
+        rowNumber: rowNum,
+        field: "customer_name",
+        message: `Customer name is longer than ${MAX_NAME_LENGTH} characters`,
       });
       continue;
     }
@@ -188,13 +201,23 @@ export function parseAndValidateCsv(csvContent: string): {
       continue;
     }
 
+    const note = row.note?.trim() ?? "";
+    if (note.length > MAX_NOTE_LENGTH) {
+      invalidRows.push({
+        rowNumber: rowNum,
+        field: "note",
+        message: `Note is longer than ${MAX_NOTE_LENGTH} characters`,
+      });
+      continue;
+    }
+
     validRows.push({
       customer_name: customerName,
       customer_phone: row.customer_phone?.trim() ?? "",
       type,
       amount,
       date: date.toISOString(),
-      note: row.note?.trim() ?? "",
+      note,
       rowNumber: rowNum,
     });
   }

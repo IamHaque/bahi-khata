@@ -28,12 +28,14 @@ function optional(check: (value: string) => boolean, message: string) {
   return z.string().trim().refine((value) => value === "" || check(value), message);
 }
 
+export const MAX_NAME_LENGTH = 100;
+
 export const customerSchema = z.object({
   name: z
     .string()
     .trim()
     .min(1, "Name is required")
-    .max(100, "Name must be 100 characters or less"),
+    .max(MAX_NAME_LENGTH, `Name must be ${MAX_NAME_LENGTH} characters or less`),
   phone: optional(plausiblePhone, "Please enter a valid phone number"),
   email: optional(plausibleEmail, "Please enter a valid email address"),
   address: z.string().trim(),

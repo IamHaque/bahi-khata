@@ -1,8 +1,8 @@
 import { groupByCustomer, type CsvRow, type ValidationError } from "@/lib/csv-import";
-import type { ImportCustomer } from "./api";
+import type { ImportCustomer, ImportUpdate } from "./api";
 import { matchImport, type MatchResult, type RecordedEntry } from "./matchImport";
 
-export type Choice = "add" | "skip";
+export type Choice = "add" | "update" | "skip";
 /** Keyed by the row's line in the file. */
 export type Choices = ReadonlyMap<number, Choice>;
 
@@ -36,7 +36,8 @@ export interface ImportReview {
   customersByKey: ReadonlyMap<string, ImportCustomer>;
 }
 export interface ImportSelection {
-  rows: CsvRow[]; // exactly what will be sent, in file order
+  rows: CsvRow[]; // exactly what will be added, in file order
+  updates: ImportUpdate[]; // recorded entries to change
   newCustomers: Array<{ name: string; phone: string }>;
   customers: CustomerPreview[];
   undecided: number;
@@ -138,29 +139,49 @@ export function selectRows(
   balances: Record<string, number>,
 ): ImportSelection {
   const rows = [...review.match.fresh];
+  const updates: ImportUpdate[] = [];
+  const updated = new Map<CsvRow, number>(); // row -> what the update moves, in paise
+  const paise = (amount: number) => Math.round(amount * 100);
+  const signed = (type: CsvRow["type"], amount: number) =>
+    type === "charge" ? paise(amount) : -paise(amount);
   let undecided = 0;
   let skipped = 0;
-  for (const { row } of review.match.changed) {
+  for (const { row, unclear, candidates } of review.match.changed) {
     const choice = choices.get(row.rowNumber);
-    if (choice === "add") rows.push(row);
+    if (choice === "update" && !unclear) {
+      const { entry, changedField } = candidates[0]!;
+      const { type, amount, occurred_at, note } = entry;
+      const old = { type, amount, occurred_at, note };
+      const next = {
+        ...old,
+        ...{
+          type: { type: row.type },
+          day: { occurred_at: row.date },
+          amount: { amount: row.amount },
+          note: { note: row.note },
+        }[changedField],
+      };
+      updates.push({ id: entry.id, old, new: next });
+      updated.set(row, signed(next.type, next.amount) - signed(old.type, old.amount));
+    } else if (choice === "add") rows.push(row);
     else if (choice === "skip") skipped++;
     else undecided++;
   }
   rows.sort((a, b) => a.rowNumber - b.rowNumber);
 
-  const paise = (amount: number) => Math.round(amount * 100);
-  const customers: CustomerPreview[] = groupByCustomer(rows).map((group) => {
+  const shown = [...rows, ...updated.keys()].sort((a, b) => a.rowNumber - b.rowNumber);
+  const customers: CustomerPreview[] = groupByCustomer(shown).map((group) => {
     const match = review.customersByKey.get(
       matchKey(group.customerName, group.customerPhone),
     );
     const total = group.transactions.reduce(
-      (sum, row) => sum + (row.type === "charge" ? paise(row.amount) : -paise(row.amount)),
+      (sum, row) => sum + (updated.get(row) ?? signed(row.type, row.amount)),
       paise(match ? (balances[match.id] ?? 0) : 0),
     );
     return {
       name: group.customerName,
       phone: group.customerPhone,
-      transactions: group.transactions.length,
+      transactions: group.transactions.filter((row) => !updated.has(row)).length,
       resultingBalance: total / 100,
       existing: Boolean(match),
     };
@@ -168,6 +189,7 @@ export function selectRows(
 
   return {
     rows,
+    updates,
     newCustomers: customers
       .filter((c) => !c.existing)
       .map(({ name, phone }) => ({ name, phone })),
