@@ -31,6 +31,12 @@ describe("toAppError", () => {
     expect(err.code).toBe("validation");
   });
 
+  it("keeps the database code, and none for a network failure", () => {
+    expect(toAppError({ code: "23505", message: "duplicate key" }).dbCode).toBe("23505");
+    expect(toAppError(new TypeError("Failed to fetch")).dbCode).toBeUndefined();
+    expect(toAppError({ code: "", message: "TypeError: Load failed" }).dbCode).toBeUndefined();
+  });
+
   it("maps foreign key violation to validation", () => {
     const err = toAppError({ code: "23503", message: "fkey" });
     expect(err.code).toBe("validation");

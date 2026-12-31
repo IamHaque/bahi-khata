@@ -148,6 +148,7 @@ vi.mock("@/features/transactions/api", () => ({
 vi.mock("@/features/dashboard/api", () => ({
   getDailyActivity: dashboardApi.getDailyActivity,
   getActivityFeed: dashboardApi.getActivityFeed,
+  getCustomerPhones: vi.fn(async () => ({})),
 }));
 vi.mock("@/contexts/BusinessContext", () => ({
   BusinessProvider: ({ children }: { children: React.ReactNode }) => children,

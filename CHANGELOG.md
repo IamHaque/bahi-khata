@@ -2,6 +2,23 @@
 
 Newest first.
 
+## 3.5.0
+
+- "Who to chase" has a WhatsApp button that opens the chat with a reminder
+  typed. A number without a country code is taken as Indian (+91). Nothing is
+  sent until you press send.
+- The printed statement is laid out as a ledger, with opening balance, period
+  totals and closing balance.
+- Exported phone numbers that a spreadsheet would calculate, such as
+  `+880-1711-000000`, are now guarded.
+- Optional error reporting to Sentry, off until `VITE_SENTRY_DSN` is set. A
+  report holds the error type and codes, the page's route pattern, positions in
+  the app's own files, the app version, the build mode and the time. It never
+  holds error messages, addresses, ids or anything you typed. The browser's IP
+  address and user agent reach Sentry with the request.
+
+No database changes.
+
 ## 3.4.0
 
 - An unknown address shows a "Page not found" page.

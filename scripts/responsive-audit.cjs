@@ -993,6 +993,10 @@ function routeRest(urlObj, method, headers, postData) {
           })),
         );
       }
+      // getCustomerPhones: the chase rows' WhatsApp numbers.
+      if (select === "id,phone" || select === "id, phone") {
+        return jsonResult(CUSTOMERS.map((c) => ({ id: c.id, phone: c.phone })));
+      }
       const idEq = q.get("id");
       if (idEq && wantsObject) {
         return single(CUSTOMER_BY_ID[idEq.replace("eq.", "")] ?? null);

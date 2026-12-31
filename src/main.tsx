@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { readEnv } from "./lib/env";
+import { startErrorReporting } from "./lib/errorReporting";
 import { ConfigError } from "./components/app/ConfigError";
 
 // The environment must be valid before anything imports src/lib/supabase,
@@ -18,6 +19,7 @@ if (!result.ok) {
     </StrictMode>,
   );
 } else {
+  startErrorReporting(import.meta.env.VITE_SENTRY_DSN);
   const { default: App } = await import("./App");
   createRoot(container).render(
     <StrictMode>

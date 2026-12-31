@@ -21,7 +21,10 @@ import type {
   DailyActivityRow,
 } from "@/features/dashboard/api";
 
-const businessApi = vi.hoisted(() => ({ getMemberships: vi.fn() }));
+const businessApi = vi.hoisted(() => ({
+  getMemberships: vi.fn(),
+  getBusiness: vi.fn(),
+}));
 const dashboardApi = vi.hoisted(() => ({
   getDailyActivity: vi.fn(),
   getActivityFeed: vi.fn(),
@@ -80,6 +83,7 @@ const server = vi.hoisted(() => ({
 
 vi.mock("@/features/business/api", () => ({
   getMemberships: businessApi.getMemberships,
+  getBusiness: businessApi.getBusiness,
 }));
 vi.mock("@/features/customers/api", () => ({
   listCustomers: customersApi.listCustomers,
@@ -109,6 +113,7 @@ vi.mock("@/features/transactions/api", () => ({
 vi.mock("@/features/dashboard/api", () => ({
   getDailyActivity: dashboardApi.getDailyActivity,
   getActivityFeed: dashboardApi.getActivityFeed,
+  getCustomerPhones: vi.fn(async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, "9876543210"]))),
   getLastPayments: vi.fn(async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, null]))),
 }));
 vi.mock("sonner", () => ({
@@ -230,6 +235,10 @@ beforeEach(() => {
   businessApi.getMemberships.mockImplementation(async () =>
     membershipsFor("owner"),
   );
+  businessApi.getBusiness.mockImplementation(async (id: string) => ({
+    id,
+    name: "Sharma General Store",
+  }));
   transactionsApi.getDashboardSummary.mockImplementation(
     async () => server.summary,
   );
@@ -281,6 +290,17 @@ describe("L-06 dashboard as a ledger page", () => {
     expect(screen.queryByText("Total you owe")).toBeNull();
     expect(screen.queryByText("Open accounts")).toBeNull();
     expect(screen.queryByText("Today's activity")).toBeNull();
+  });
+
+  it("the WhatsApp reminder names the business in the URL", async () => {
+    renderPage();
+
+    await waitFor(() => {
+      const link = screen.getAllByRole("link", { name: /whatsapp/i })[0]!;
+      const text = new URL(link.getAttribute("href")!).searchParams.get("text");
+      expect(text).toContain("from Sharma General Store");
+    });
+    expect(businessApi.getBusiness).toHaveBeenCalledWith("b1");
   });
 
   it("every KPI total equals the manual sum of the seed data (voided excluded)", async () => {

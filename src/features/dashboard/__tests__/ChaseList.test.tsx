@@ -92,12 +92,67 @@ describe("ChaseList component (L-13 / U-07)", () => {
     expect(screen.getByText("₹19,531.00")).toBeTruthy();
   });
 
+  // Answers each table on its own, so phone reads never consume history mocks.
+  function mockTables(history: () => unknown, phones: () => unknown = () => new Promise(() => {})) {
+    vi.mocked(supabase.from).mockImplementation(((table: string) => ({
+      select: () => ({ in: table === "customers" ? phones : history }),
+    })) as unknown as typeof supabase.from);
+  }
+  const phoneRows = (phone: string | null) => () =>
+    Promise.resolve({ data: [{ id: "c1", phone }], error: null });
+
+  function renderPhone(phone: string | null) {
+    vi.useRealTimers();
+    mockTables(() => new Promise(() => {}), phoneRows(phone));
+    renderChaseList({
+      businessId: "b1",
+      businessName: "Rahim Traders",
+      customers: [{ id: "c1", name: "Debtor", balance: 500 }],
+      lastPaymentsOverride: { c1: null },
+    });
+  }
+
+  it("links a usable phone to a WhatsApp reminder", async () => {
+    renderPhone("98765 43210");
+    const link = await screen.findByRole("link", { name: "Send WhatsApp reminder to Debtor" });
+    expect(link.getAttribute("href")?.startsWith("https://wa.me/919876543210?text=")).toBe(true);
+    expect(link.getAttribute("title")).toBe("Send WhatsApp reminder to Debtor");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+  });
+
+  it.each([
+    [null, "no phone number"],
+    ["12345", "phone not usable for WhatsApp"],
+  ])("explains phone %j instead of linking", async (phone, note) => {
+    renderPhone(phone);
+    expect(await screen.findByText(new RegExp(note))).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /whatsapp/i })).toBeNull();
+  });
+
+  it("keeps balances visible when phones fail, and retries", async () => {
+    vi.useRealTimers();
+    const phones = vi.fn()
+      .mockResolvedValueOnce({ data: null, error: new Error("Offline") })
+      .mockImplementation(phoneRows("9876543210"));
+    mockTables(() => new Promise(() => {}), phones);
+    renderChaseList({
+      businessId: "b1",
+      customers: [{ id: "c1", name: "Debtor", balance: 500 }],
+      lastPaymentsOverride: { c1: null },
+    });
+    expect(await screen.findByText("Phone numbers unavailable")).toBeTruthy();
+    expect(screen.getByText("₹500.00")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("link", { name: /whatsapp/i })).toBeTruthy();
+  });
+
   it("keeps debtor balances visible on history failure and retries", async () => {
     vi.useRealTimers();
     const request = vi.fn()
       .mockResolvedValueOnce({ data: null, error: new Error("Offline") })
       .mockResolvedValue({ data: [{ id: "c1", last_payment_at: null }], error: null });
-    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ in: request }) } as unknown as ReturnType<typeof supabase.from>);
+    mockTables(request);
     renderChaseList({ businessId: "b1", customers: [{ id: "c1", name: "Debtor", balance: 500 }] });
     expect(await screen.findByText("Payment history unavailable")).toBeTruthy();
     expect(screen.getByText("₹500.00")).toBeTruthy();
@@ -110,7 +165,7 @@ describe("ChaseList component (L-13 / U-07)", () => {
   it("says once that history is unavailable, beside Retry (R27)", async () => {
     vi.useRealTimers();
     const request = vi.fn().mockResolvedValue({ data: null, error: new Error("Offline") });
-    vi.mocked(supabase.from).mockReturnValue({ select: () => ({ in: request }) } as unknown as ReturnType<typeof supabase.from>);
+    mockTables(request);
     renderChaseList({
       businessId: "b1",
       customers: ["c1", "c2", "c3"].map((id) => ({ id, name: id, balance: 500 })),
@@ -196,12 +251,14 @@ describe("ChaseList component (L-13 / U-07)", () => {
 
   it("passes axe accessibility tests", async () => {
     vi.useRealTimers();
+    mockTables(() => new Promise(() => {}), phoneRows("9876543210"));
     const { container } = renderChaseList({
       businessId: "b1",
       customers: [{ id: "c1", name: "Mizanur Rahman", balance: 19531 }],
       lastPaymentsOverride: { c1: new Date(fixedNow - 41 * 86400000).toISOString() },
     });
 
+    await screen.findByRole("link", { name: /whatsapp/i });
     await expectNoSeriousViolations(container);
   });
 });

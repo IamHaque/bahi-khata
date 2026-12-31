@@ -6,8 +6,12 @@
 /** A leading =, +, - or @ marks a cell as a would-be formula. */
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
 
-/** Kept as typed, though a spreadsheet may work one like +880-1711 out as arithmetic. */
+/** A phone number kept as typed. One with a hyphen also needs SPACED_GROUPS, or a
+ *  spreadsheet works it out as a subtraction (+880-1711-000000). */
 const PLAIN_PHONE = /^\+(?=.*\d)[\d ()-]+$/;
+
+/** A space between two number groups stops a spreadsheet calculating the cell. */
+const SPACED_GROUPS = /[\d)] +[\d(]/;
 
 interface CsvNumber { kind: "number"; value: number }
 interface CsvPhone { kind: "phone"; value: string }
@@ -27,7 +31,10 @@ export function escapeCsvCell(value: CsvCell): string {
     return String(value.value);
   }
   let text = typeof value === "object" ? value.value : String(value);
-  const plainPhone = typeof value === "object" && PLAIN_PHONE.test(text);
+  const plainPhone =
+    typeof value === "object" &&
+    PLAIN_PHONE.test(text) &&
+    (!text.includes("-") || SPACED_GROUPS.test(text));
   // Spreadsheet formula injection: prefix first, THEN quote — the
   // apostrophe must survive inside the quotes.
   if (!plainPhone && FORMULA_PREFIX.test(text)) text = `'${text}`;

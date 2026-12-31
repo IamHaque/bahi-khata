@@ -187,6 +187,13 @@ describe("app shell", () => {
     await expectNoSeriousViolations(container);
   });
 
+  it("prints on plain white without the skip link", () => {
+    renderShell();
+    const skip = screen.getByRole("link", { name: "Skip to content" });
+    expect(skip.classList).toContain("print:hidden");
+    expect(skip.parentElement?.classList).toContain("print:bg-white");
+  });
+
   it("collapses the desktop sidebar to an icon rail", async () => {
     renderShell();
 

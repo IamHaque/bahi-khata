@@ -89,6 +89,8 @@ export const dashboardKeys = {
     [...dashboardKeys.all(businessId), "feed"] as const,
   lastPayments: (businessId: string, ids: string[]) =>
     [...dashboardKeys.all(businessId), "lastPayments", [...ids].sort()] as const,
+  phones: (businessId: string, ids: string[]) =>
+    [...dashboardKeys.all(businessId), "phones", [...ids].sort()] as const,
 };
 
 // S-38: the CSV import page's read — the customers the preview matches

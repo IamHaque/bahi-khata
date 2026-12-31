@@ -3,7 +3,7 @@ import { ErrorState } from "@/components/app/ErrorState";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePermissions } from "@/features/business/hooks";
+import { useBusiness, usePermissions } from "@/features/business/hooks";
 import { useScopedBusinessId } from "@/features/business/useScopedBusinessId";
 import { CustomerFormDialog } from "@/features/customers/components/CustomerFormDialog";
 import { useDashboardSummary } from "@/features/transactions/hooks";
@@ -27,6 +27,7 @@ export function DashboardPage() {
   const { user } = useAuth();
   const businessId = useScopedBusinessId() ?? "";
   const { can, isOwner } = usePermissions();
+  const business = useBusiness(businessId).data;
   const summary = useDashboardSummary(businessId);
   const [customerFormOpen, setCustomerFormOpen] = useState(false);
 
@@ -114,6 +115,7 @@ export function DashboardPage() {
             <ChaseList
               businessId={businessId}
               customers={data.top_debtors}
+              businessName={business?.name}
             />
           </div>
         </>

@@ -63,9 +63,18 @@ function ledgerFixture() {
   ];
 }
 
-/** The amount printed beside "Closing balance". */
+/** The summary line carrying a label. */
+function summary(label: string) {
+  return screen.getByText(label).closest('[role="listitem"]');
+}
+
+/** The amount on a summary line. */
+function amountOf(label: string) {
+  return summary(label)?.lastElementChild?.textContent;
+}
+
 function closing() {
-  return screen.getByText("Closing balance").nextElementSibling?.textContent;
+  return amountOf("Closing balance");
 }
 
 function setDate(label: "From" | "To", value: string) {
@@ -118,7 +127,7 @@ describe("StatementPage (S-39)", () => {
     expect(screen.getByText("bKash")).toBeTruthy();
 
     // A voided entry is marked in words, not by colour alone.
-    expect(screen.getByText(/charge \(voided\)/)).toBeTruthy();
+    expect(bodyRows()[2]?.textContent).toContain("Voided");
 
     // Closing balance = the last entry's running balance.
     expect(screen.getByText("Closing balance")).toBeTruthy();
@@ -133,7 +142,7 @@ describe("StatementPage (S-39)", () => {
     });
 
     // The January charge is out of the period.
-    expect(screen.queryByText("₹1,500.00")).toBeNull();
+    expect(screen.queryByText("Milk")).toBeNull();
     expect(screen.getByText("bKash")).toBeTruthy();
     // Closing balance still the last visible entry's running balance.
     expect(screen.getByText("Closing balance")).toBeTruthy();
@@ -149,6 +158,77 @@ describe("StatementPage (S-39)", () => {
 
     expect(screen.getByText("No entries in this period.")).toBeTruthy();
     expect(screen.getByText("Closing balance")).toBeTruthy();
+  });
+
+  it("reads like a ledger with totals that leave voided entries out (R7-R9)", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(
+      screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+    ).toEqual(["Date", "Details", "Charged", "Paid", "Balance"]);
+    expect(screen.getByText(/^Prepared on /)).toBeTruthy();
+    expect(amountOf("Total charged")).toBe("₹1,500.00");
+    expect(amountOf("Total paid")).toBe("₹500.00");
+    expect(closing()).toBe("₹1,000.00");
+    expect(summary("Closing balance")?.textContent).toContain("Amount due");
+    expect(screen.queryByText("Opening balance")).toBeNull();
+    expect(screen.queryByText(/Owes you/)).toBeNull();
+
+    setDate("From", "2024-02-01");
+    expect(amountOf("Opening balance")).toBe("₹1,500.00");
+    expect(amountOf("Total charged")).toBe("₹0.00");
+    expect(amountOf("Total paid")).toBe("₹500.00");
+    expect(closing()).toBe("₹1,000.00");
+  });
+
+  it("words a customer in credit without a minus sign (R9)", async () => {
+    server.ledger = [
+      {
+        id: "p",
+        occurred_at: "2024-01-15T10:00:00.000Z",
+        type: "payment",
+        amount: 300,
+        note: "",
+        status: "active",
+        balance_after: -300,
+      },
+    ];
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    expect(closing()).toBe("₹300.00");
+    expect(summary("Closing balance")?.textContent).toContain("Advance with us");
+
+    setDate("From", "2024-02-01");
+    expect(amountOf("Opening balance")).toBe("₹300.00");
+    expect(summary("Opening balance")?.textContent).toContain("Advance with us");
+  });
+
+  it("puts each amount in its column and strikes a voided one", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    const [charge, payment, voided] = bodyRows().map((row) => [
+      ...row.querySelectorAll("td"),
+    ]);
+    const textsAfterDate = (cells: Element[] = []) =>
+      cells.slice(1).map((cell) => cell.textContent);
+    expect(textsAfterDate(charge)).toEqual(["Milk", "₹1,500.00", "", "₹1,500.00"]);
+    expect(textsAfterDate(payment)).toEqual(["bKash", "", "₹500.00", "₹1,000.00"]);
+    expect(voided?.[2]?.querySelector("span")?.classList).toContain("line-through");
+  });
+
+  it("keeps opening, totals and closing consistent for a reversed period", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    setDate("From", "2024-03-01");
+    setDate("To", "2024-01-31");
+    expect(amountOf("Opening balance")).toBe("₹1,500.00");
+    expect(amountOf("Total charged")).toBe("₹0.00");
+    expect(amountOf("Total paid")).toBe("₹0.00");
+    expect(closing()).toBe("₹1,500.00");
   });
 
   it("closes at the newest entry and prints oldest first", async () => {
@@ -226,6 +306,7 @@ describe("StatementPage (S-39)", () => {
     await screen.findByText("Rahim Traders");
 
     expect(closing()).toBe("₹0.00");
+    expect(summary("Closing balance")?.textContent).toContain("Nothing due");
   });
 
   it("prints via the browser", async () => {

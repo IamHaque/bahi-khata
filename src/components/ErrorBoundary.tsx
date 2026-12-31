@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { reportError } from "@/lib/errorReporting";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -16,6 +17,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    reportError(error, "render");
   }
 
   render() {

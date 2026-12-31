@@ -54,12 +54,12 @@ export function AppShell() {
 
   return (
     <TooltipProvider delay={400} closeDelay={0}>
-      <div className="flex min-h-screen bg-background">
+      <div className="flex min-h-screen bg-background print:bg-white">
         {/* S-40: keyboard users reach the page content without tabbing
             through the whole sidebar. */}
         <a
           href="#main-content"
-          className="sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium"
+          className="sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-border focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium print:hidden"
         >
           Skip to content
         </a>
