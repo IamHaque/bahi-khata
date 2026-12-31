@@ -205,6 +205,32 @@ describe("StatementPage (S-39)", () => {
     expect(summary("Opening balance")?.textContent).toContain("Advance with us");
   });
 
+  it("puts each amount in its column and strikes a voided one", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    const [charge, payment, voided] = bodyRows().map((row) => [
+      ...row.querySelectorAll("td"),
+    ]);
+    const textsAfterDate = (cells: Element[] = []) =>
+      cells.slice(1).map((cell) => cell.textContent);
+    expect(textsAfterDate(charge)).toEqual(["Milk", "₹1,500.00", "", "₹1,500.00"]);
+    expect(textsAfterDate(payment)).toEqual(["bKash", "", "₹500.00", "₹1,000.00"]);
+    expect(voided?.[2]?.querySelector("span")?.classList).toContain("line-through");
+  });
+
+  it("keeps opening, totals and closing consistent for a reversed period", async () => {
+    renderPage();
+    await screen.findByText("Rahim Traders");
+
+    setDate("From", "2024-03-01");
+    setDate("To", "2024-01-31");
+    expect(amountOf("Opening balance")).toBe("₹1,500.00");
+    expect(amountOf("Total charged")).toBe("₹0.00");
+    expect(amountOf("Total paid")).toBe("₹0.00");
+    expect(closing()).toBe("₹1,500.00");
+  });
+
   it("closes at the newest entry and prints oldest first", async () => {
     renderPage();
     await screen.findByText("Rahim Traders");

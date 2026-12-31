@@ -64,13 +64,17 @@ export function StatementPage() {
     return last?.balance_after ?? 0;
   }, [visible, rows, to]);
 
-  // The standing before the period starts.
+  // The standing before the period starts. A reversed period (To typed
+  // earlier than From) is empty, so it opens where it closes.
   const openingBalance = useMemo(() => {
     const before = from
-      ? rows.filter((row) => localDay(row.occurred_at) < from)
+      ? rows.filter((row) => {
+          const day = localDay(row.occurred_at);
+          return day < from && (!to || day <= to);
+        })
       : [];
     return before[before.length - 1]?.balance_after ?? 0;
-  }, [rows, from]);
+  }, [rows, from, to]);
 
   const totalOf = (type: CustomerLedgerRow["type"]) =>
     visible
